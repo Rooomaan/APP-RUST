@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use std::sync::mpsc::{self, Receiver};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+mod spotify;
+use spotify::SpotifyController;
 use std::{
     fs::{self, File},
     io::BufReader,
@@ -48,6 +50,7 @@ enum View {
     Liked,
     Queue,
     Playlist(usize),
+    Spotify,
 }
 
 struct MrsMusic {
@@ -74,6 +77,10 @@ struct MrsMusic {
     media_rx: Receiver<MediaControlEvent>,
     cover_texture: Option<egui::TextureHandle>,
     cover_texture_path: Option<PathBuf>,
+    spotify: SpotifyController,
+    spotify_uri: String,
+    spotify_status: String,
+    spotify_now: String,
 }
 
 impl MrsMusic {
@@ -134,8 +141,102 @@ impl MrsMusic {
             media_rx,
             cover_texture: None,
             cover_texture_path: None,
+            spotify: SpotifyController::new(),
+            spotify_uri: String::new(),
+            spotify_status: "Moteur Spotify non démarré".into(),
+            spotify_now: String::new(),
         }
     }
+
+    fn spotify_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading(egui::RichText::new("Spotify · moteur autonome").size(27.0).strong());
+        ui.label(egui::RichText::new("Lecture via Spotify Soloist, sans lancer Spotify Desktop.").color(MUTED));
+        ui.add_space(14.0);
+        glass_frame().show(ui, |ui| {
+            ui.label(egui::RichText::new("CONFIGURATION DU MOTEUR").size(10.0).strong().color(MUTED));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let exe = self.spotify.executable().map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Aucun soloist.exe sélectionné".into());
+                ui.label(egui::RichText::new(exe).color(MUTED));
+                if ui.button("Choisir soloist.exe").clicked() {
+                    if let Some(path) = rfd::FileDialog::new().add_filter("Spotify Soloist", &["exe"]).pick_file() {
+                        self.spotify_status = match self.spotify.set_executable(path) {
+                            Ok(()) => "Exécutable Soloist enregistré.".into(), Err(e) => e,
+                        };
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Configurer la clé API").clicked() {
+                    self.spotify_status = match self.spotify.configure_key() {
+                        Ok(()) => "Fenêtre Soloist ouverte : suis les instructions pour enregistrer ta clé.".into(), Err(e) => e,
+                    };
+                }
+                if primary_button(ui, "Démarrer le moteur").clicked() {
+                    self.spotify_status = match self.spotify.start() {
+                        Ok(()) => "Démarrage demandé. Vérifie la connexion dans quelques secondes.".into(), Err(e) => e,
+                    };
+                }
+                if ui.button("Arrêter").clicked() {
+                    self.spotify_status = match self.spotify.stop() { Ok(()) => "Moteur arrêté.".into(), Err(e) => e };
+                }
+                if ui.button("Tester la connexion").clicked() {
+                    self.spotify_status = match self.spotify.status() { Ok(s) => s, Err(e) => e };
+                }
+            });
+            ui.label(egui::RichText::new("La première configuration nécessite ta clé Soloist personnelle et un appairage Spotify Connect. MRS ne stocke pas cette clé.").size(11.0).color(MUTED));
+        });
+        ui.add_space(12.0);
+        glass_frame().show(ui, |ui| {
+            ui.label(egui::RichText::new("LECTURE SPOTIFY").size(10.0).strong().color(MUTED));
+            ui.add_space(6.0);
+            ui.add_sized([ui.available_width(), 34.0], egui::TextEdit::singleline(&mut self.spotify_uri)
+                .hint_text("Lien Spotify ou URI spotify:track:…"));
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Lire").clicked() {
+                    self.spotify_status = match spotify::normalize_spotify_uri(&self.spotify_uri)
+                        .and_then(|uri| self.spotify.play(&uri)) {
+                        Ok(_) => "Lecture Spotify demandée.".into(), Err(e) => e,
+                    };
+                }
+                if ui.button("Ajouter à la file").clicked() {
+                    self.spotify_status = match spotify::normalize_spotify_uri(&self.spotify_uri)
+                        .and_then(|uri| self.spotify.enqueue(&uri)) {
+                        Ok(_) => "Ajout à la file demandé.".into(), Err(e) => e,
+                    };
+                }
+                if ui.button("Pause").clicked() { self.spotify_status = self.spotify.pause().unwrap_or_else(|e| e); }
+                if ui.button("Précédent").clicked() { self.spotify_status = self.spotify.previous().unwrap_or_else(|e| e); }
+                if ui.button("Suivant").clicked() { self.spotify_status = self.spotify.next().unwrap_or_else(|e| e); }
+                if ui.button("Actualiser le titre").clicked() {
+                    self.spotify_now = self.spotify.now().unwrap_or_else(|e| {
+                        self.spotify_status = e; String::new()
+                    });
+                }
+            });
+            if !self.spotify_now.is_empty() {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&self.spotify_now) {
+                    let item = &value["item"];
+                    let title = item["decorations"]["identity"]["name"].as_str().unwrap_or("Lecture Spotify");
+                    let artists = item["decorations"]["creators"].as_array().map(|a| {
+                        a.iter().filter_map(|v| v["entity"]["decorations"]["identity"]["name"].as_str())
+                            .collect::<Vec<_>>().join(", ")
+                    }).unwrap_or_default();
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(title).strong().size(17.0));
+                    if !artists.is_empty() { ui.label(egui::RichText::new(artists).color(MUTED)); }
+                    ui.label(egui::RichText::new(format!("État : {}", value["status"].as_str().unwrap_or("inconnu"))).size(11.0).color(MUTED));
+                } else {
+                    ui.label(egui::RichText::new(&self.spotify_now).size(10.0).color(MUTED));
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(&self.spotify_status).color(ACCENT));
+        ui.label(egui::RichText::new("Cette première étape pilote le moteur Soloist. La recherche et la navigation du catalogue Spotify dans MRS restent à intégrer.").size(11.0).color(MUTED));
+    }
+
     fn save(&mut self) {
         let Some(path) = &self.save_path else { return };
         let data = SavedData {
@@ -571,6 +672,7 @@ impl eframe::App for MrsMusic {
                     (View::Library, "▤", "Bibliothèque"),
                     (View::Liked, "♥", "Titres likés"),
                     (View::Queue, "☷", "File d'attente"),
+                    (View::Spotify, "♫", "Spotify"),
                 ];
                 for (view, icon, label) in nav {
                     let selected = self.view == view;
@@ -602,6 +704,9 @@ impl eframe::App for MrsMusic {
             .frame(egui::Frame::new().fill(BG)
                 .inner_margin(egui::Margin { left: 8, right: 18, top: 8, bottom: 10 }))
             .show(ctx, |ui| {
+                if self.view == View::Spotify {
+                    self.spotify_ui(ui);
+                } else {
                 egui::Frame::new().fill(egui::Color32::from_rgb(18, 30, 32))
                     .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 77, 72)))
                     .corner_radius(egui::CornerRadius::same(20))
@@ -772,6 +877,7 @@ impl eframe::App for MrsMusic {
                             }
                         });
                 });
+                }
             });
 
         egui::TopBottomPanel::bottom("now_playing")
