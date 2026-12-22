@@ -361,6 +361,7 @@
     if(mod&&key==="t"){e.preventDefault();openTab();return;}
     if(mod&&e.shiftKey&&key==="p"){e.preventDefault();toggleSplitPane();return;}
     if(mod&&e.shiftKey&&key==="e"){e.preventDefault();void expandCurrentBranch();return;}
+    if(mod&&e.shiftKey&&key==="f"){e.preventDefault();openGlobalSearch();return;}
     if(e.key==="F1"){e.preventDefault();shortcutsOpen=!shortcutsOpen;return;}
     if(e.altKey&&e.key==="Enter"){e.preventDefault();detailsOpen=true;return;}
     if(mod&&key==="w"){e.preventDefault();closeTab(activeTab);return;}
@@ -724,7 +725,7 @@
         <label class="index-hidden-option"><input type="checkbox" bind:checked={includeHiddenInIndex}/> Inclure les éléments masqués</label>
         <button class="search-primary" disabled={indexing||selectedIndexRoots.length===0} onclick={startIndexing}>{indexing?"Indexation en cours…":"Construire / actualiser l’index"}</button>
         {#if indexing||indexProgress.phase==="completed"}
-          <div class="index-progress"><div><span>{indexProgress.scanned.toLocaleString("fr-FR")} éléments parcourus</span><span>{indexProgress.errors} erreurs ignorées</span></div><div class="transfer-progress"><div style:width={indexing?"100%":"100%"}></div></div>{#if indexProgress.currentPath}<small title={indexProgress.currentPath}>{indexProgress.currentPath}</small>{/if}</div>
+          <div class="index-progress"><div><span>{indexProgress.scanned.toLocaleString("fr-FR")} éléments parcourus</span><span>{indexProgress.errors} erreurs ignorées</span></div><div class="transfer-progress index-indeterminate"><div></div></div>{#if indexProgress.currentPath}<small title={indexProgress.currentPath}>{indexProgress.currentPath}</small>{/if}</div>
         {/if}
       </div>
       <div class="search-index-block">
