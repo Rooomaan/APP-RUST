@@ -139,11 +139,7 @@ fn copy_with_progress(
         fs::create_dir(destination).map_err(|e| format!("Création impossible : {e}"))?;
         for item in fs::read_dir(source).map_err(|e| e.to_string())? {
             let item = item.map_err(|e| e.to_string())?;
-            copy_with_progress(
-                &item.path(),
-                &destination.join(item.file_name()),
-                progress,
-            )?;
+            copy_with_progress(&item.path(), &destination.join(item.file_name()), progress)?;
         }
     } else {
         let mut input = fs::File::open(source).map_err(|e| e.to_string())?;
@@ -669,7 +665,14 @@ async fn transfer_path(
     registry: State<'_, TransferRegistry>,
     request: TransferRequest,
 ) -> Result<String, String> {
-    let TransferRequest { id, source, destination_dir, mode, conflict_action, destination_name } = request;
+    let TransferRequest {
+        id,
+        source,
+        destination_dir,
+        mode,
+        conflict_action,
+        destination_name,
+    } = request;
     let source = PathBuf::from(source)
         .canonicalize()
         .map_err(|e| e.to_string())?;
