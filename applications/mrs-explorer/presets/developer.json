@@ -1,0 +1,14 @@
+{
+  "id": "developer",
+  "name": "Developer",
+  "description": "Arborescence dense et accès rapide aux dossiers de projet.",
+  "version": 1,
+  "layout": {
+    "sidebar": { "visible": true, "width": 175, "position": "left" },
+    "tree": { "visible": true, "width": 340, "position": "left-docked", "multiExpand": true, "indent": 12, "density": "compact" },
+    "content": { "visible": true, "position": "center" },
+    "details": { "visible": true, "width": 250, "position": "right" }
+  },
+  "behavior": { "showHidden": true, "doubleClickToOpen": true, "restoreSession": true },
+  "appearance": { "theme": "dark", "accent": "blue-grey", "animations": false }
+}
