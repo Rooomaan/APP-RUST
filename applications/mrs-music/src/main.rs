@@ -137,7 +137,7 @@ impl MrsMusic {
     }
 
     fn title_for(&self, path: &Path) -> String {
-        self.tracks.iter().find(|t| t.path == path)
+        self.tracks.iter().find(|t| t.path.as_path() == path)
             .map(|t| t.title.clone()).unwrap_or_else(|| path.file_stem()
                 .and_then(|s| s.to_str()).unwrap_or("Sans titre").to_owned())
     }
@@ -175,7 +175,7 @@ impl MrsMusic {
                 self.sink = Some(sink);
                 self.current = Some(path.to_path_buf());
                 self.selected = Some(path.to_path_buf());
-                self.queue.retain(|queued| queued != path);
+                self.queue.retain(|queued| queued.as_path() != path);
                 self.status = format!("Lecture · {title}");
             }
             Err(error) => self.status = format!("Décodage impossible : {error}"),
@@ -200,7 +200,7 @@ impl MrsMusic {
     }
 
     fn enqueue(&mut self, path: &Path) {
-        if self.current.as_deref() != Some(path) && !self.queue.iter().any(|p| p == path) {
+        if self.current.as_deref() != Some(path) && !self.queue.iter().any(|p| p.as_path() == path) {
             self.queue.push(path.to_path_buf());
             self.status = format!("Ajouté à la file · {} en attente", self.queue.len());
         }
@@ -270,7 +270,7 @@ impl MrsMusic {
     }
 
     fn toggle_like(&mut self, path: &Path) {
-        if let Some(index) = self.liked.iter().position(|p| p == path) {
+        if let Some(index) = self.liked.iter().position(|p| p.as_path() == path) {
             self.liked.remove(index);
         } else {
             self.liked.push(path.to_path_buf());
@@ -279,7 +279,7 @@ impl MrsMusic {
     }
 
     fn is_liked(&self, path: &Path) -> bool {
-        self.liked.iter().any(|p| p == path)
+        self.liked.iter().any(|p| p.as_path() == path)
     }
 
     fn create_playlist(&mut self) {
