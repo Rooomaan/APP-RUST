@@ -216,7 +216,7 @@
         await invoke("delete_path",{path:item.destination});
       }else if(item.kind==="move"){
         if(!item.destination)throw new Error("Destination inconnue.");
-        const parent=item.source.slice(0,Math.max(item.source.lastIndexOf("\\\\"),item.source.lastIndexOf("/"))+1);
+        const parent=item.source.slice(0,Math.max(item.source.lastIndexOf("\\"),item.source.lastIndexOf("/"))+1);
         await invoke("transfer_path",{id:"undo-"+item.id,source:item.destination,destinationDir:parent,mode:"move",conflictAction:"skip",destinationName:null});
       }else if(item.kind==="rename"){
         if(!item.destination)throw new Error("Destination inconnue.");
@@ -231,7 +231,7 @@
   async function restoreRecycleEntry(item:RecycleEntry){try{await invoke("restore_recycle_item",{originalPath:item.originalPath});recycleEntries=recycleEntries.filter(x=>x.id!==item.id);await refresh();}catch(e){error=String(e);}}
   async function enqueueTransfer(source:string,destination:string,mode:"copy"|"move"){
     const name=source.split(/[\\\\/]/).pop()??source;
-    const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\\\")?"\\\\":"/")+name;
+    const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\")?"\\\\":"/")+name;
     let conflictAction:"replace"|"rename"|"skip"="skip";let destinationName:string|undefined;
     if(await invoke<boolean>("path_exists",{path:target})){
       const choice=prompt("Un élément nommé « "+name+" » existe déjà.\nR = remplacer (l'ancien ira dans la corbeille)\nN = conserver les deux avec un nouveau nom\nI = ignorer","N")?.trim().toLowerCase();
@@ -250,7 +250,7 @@
     const name=prompt("Nouveau nom :",current)?.trim();if(name&&name!==current)enqueueOperation({kind:"rename",source:paths[0],name});
   }
   function copyFiles(cut=false){const paths=selectedFilePaths();if(!paths.length){error="Sélectionne au moins un élément.";return;}clipboardItems=paths;clipboardMode=cut?"move":"copy";queueOpen=true;}
-  function pasteFiles(){
+  async function pasteFiles(){
     if(!clipboardItems.length){error="Le presse-papiers de fichiers est vide.";return;}
     const items=[...clipboardItems];for(const source of items)await enqueueTransfer(source,currentPath,clipboardMode);
 
