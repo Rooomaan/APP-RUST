@@ -1,0 +1,14 @@
+{
+  "id": "power-user",
+  "name": "Power User",
+  "description": "Panneaux visibles et navigation multi-branches.",
+  "version": 1,
+  "layout": {
+    "sidebar": { "visible": true, "width": 210, "position": "left" },
+    "tree": { "visible": true, "width": 360, "position": "right", "multiExpand": true, "indent": 16, "density": "compact" },
+    "content": { "visible": true, "position": "center" },
+    "details": { "visible": true, "width": 280, "position": "right-tab" }
+  },
+  "behavior": { "showHidden": true, "doubleClickToOpen": true, "restoreSession": true },
+  "appearance": { "theme": "dark", "accent": "violet-grey", "animations": true }
+}
