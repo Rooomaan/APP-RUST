@@ -18,6 +18,8 @@
   type ExtensionAction = "copy-path"|"open-parent"|"search-current"|"toggle-hidden"|"toggle-inspector"|"toggle-split"|"refresh";
   type ExtensionCommand = {id:string;name:string;action:ExtensionAction;steps?:ExtensionAction[];shortcut?:string;condition?:"any"|"file"|"folder";extensionFilter?:string};
   type ExtensionPack = {id:string;name:string;description:string;enabled:boolean;commands:ExtensionCommand[];builtIn?:boolean};
+  type ProfileSnapshot = {treeOpen:boolean;detailsOpen:boolean;splitOpen:boolean;showHidden:boolean;view:"list"|"grid";density:Density;accent:string;treeWidth:number;detailsWidth:number;secondaryWidth:number;maxConcurrentTransfers:number;sortBy:SortKey;ascending:boolean;favorites:string[];extensionPacks:ExtensionPack[];path?:string;secondaryPath?:string};
+  type WorkspaceProfile = {id:string;name:string;description:string;builtIn:boolean;shortcut?:string;snapshot:ProfileSnapshot};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -100,6 +102,18 @@
   let previewLoading = $state(false);
   let previewError = $state("");
   let previewRequest = 0;
+  let profilesOpen = $state(false);
+  let activeProfileId = $state("development");
+  let profileNameDraft = $state("");
+  let profileDescriptionDraft = $state("");
+  let profileImportError = $state("");
+  const builtInProfiles:WorkspaceProfile[] = [
+    {id:"development",name:"Développement",description:"Arborescence et inspecteur, fichiers cachés, navigation dense.",builtIn:true,shortcut:"Ctrl+Alt+1",snapshot:{treeOpen:true,detailsOpen:true,splitOpen:true,showHidden:true,view:"list",density:"compact",accent:"blue",treeWidth:260,detailsWidth:300,secondaryWidth:420,maxConcurrentTransfers:2,sortBy:"name",ascending:true,favorites:[],extensionPacks:[]}},
+    {id:"gaming",name:"Gaming",description:"Espace épuré, vue confortable et transferts limités.",builtIn:true,shortcut:"Ctrl+Alt+2",snapshot:{treeOpen:false,detailsOpen:false,splitOpen:false,showHidden:false,view:"grid",density:"comfortable",accent:"green",treeWidth:220,detailsWidth:252,secondaryWidth:380,maxConcurrentTransfers:1,sortBy:"name",ascending:true,favorites:[],extensionPacks:[]}},
+    {id:"content",name:"Création de contenu",description:"Double panneau, inspecteur visible et aperçu confortable.",builtIn:true,shortcut:"Ctrl+Alt+3",snapshot:{treeOpen:true,detailsOpen:true,splitOpen:true,showHidden:false,view:"grid",density:"comfortable",accent:"violet",treeWidth:238,detailsWidth:320,secondaryWidth:480,maxConcurrentTransfers:2,sortBy:"modified",ascending:false,favorites:[],extensionPacks:[]}},
+    {id:"system",name:"Administration système",description:"Arborescence dense, fichiers cachés et liste détaillée.",builtIn:true,shortcut:"Ctrl+Alt+4",snapshot:{treeOpen:true,detailsOpen:true,splitOpen:false,showHidden:true,view:"list",density:"dense",accent:"amber",treeWidth:280,detailsWidth:320,secondaryWidth:380,maxConcurrentTransfers:1,sortBy:"type",ascending:true,favorites:[],extensionPacks:[]}}
+  ];
+  let workspaceProfiles = $state<WorkspaceProfile[]>(builtInProfiles);
   let extensionsOpen = $state(false);
   let extensionName = $state("");
   let extensionAction = $state<ExtensionAction>("copy-path");
@@ -357,6 +371,83 @@
     const next=tabs.filter(t=>t.id!==id);tabs=next;
     if(activeTab===id)switchTab(next[Math.max(0,index-1)]);
   }
+  function captureProfileSnapshot():ProfileSnapshot{
+    return {treeOpen,detailsOpen,splitOpen,showHidden,view,density,accent,treeWidth,detailsWidth,secondaryWidth,maxConcurrentTransfers,sortBy,ascending,favorites:[...favorites],extensionPacks:extensionPacks.filter(p=>!p.builtIn).map(p=>({...p,commands:p.commands.map(c=>({...c,steps:c.steps?[...c.steps]:undefined}))})),path:currentPath,secondaryPath};
+  }
+  async function applyWorkspaceProfile(profile:WorkspaceProfile){
+    const p=profile.snapshot;
+    activeProfileId=profile.id;
+    treeOpen=p.treeOpen;detailsOpen=p.detailsOpen;splitOpen=p.splitOpen;showHidden=p.showHidden;view=p.view;density=p.density;accent=p.accent;
+    treeWidth=Math.max(180,Math.min(420,p.treeWidth));detailsWidth=Math.max(190,Math.min(420,p.detailsWidth));secondaryWidth=Math.max(260,Math.min(720,p.secondaryWidth));
+    maxConcurrentTransfers=Math.max(1,Math.min(4,p.maxConcurrentTransfers));sortBy=p.sortBy;ascending=p.ascending;
+    favorites=[...p.favorites];
+    extensionPacks=[...builtInExtensions(),...p.extensionPacks.map(x=>({...x,builtIn:false}))];
+    profilesOpen=false;settingsOpen=false;
+    if(p.path)await navigate(p.path);
+    else await refresh();
+    if(splitOpen&&p.secondaryPath)await navigateSecondary(p.secondaryPath);
+    else if(splitOpen)await navigateSecondary(secondaryPath||currentPath);
+  }
+  function builtInExtensions():ExtensionPack[]{
+    return [
+      {id:"core-tools",name:"Outils essentiels",description:"Raccourcis pratiques pour les opérations courantes.",enabled:true,builtIn:true,commands:[{id:"core-copy-path",name:"Copier le chemin",action:"copy-path"},{id:"core-open-parent",name:"Ouvrir le dossier parent",action:"open-parent"}]},
+      {id:"developer-tools",name:"Boîte à outils développeur",description:"Accès rapide à la recherche.",enabled:true,builtIn:true,commands:[{id:"dev-search",name:"Rechercher dans ce dossier",action:"search-current"}]},
+      {id:"workspace-tools",name:"Commandes d’espace de travail",description:"Contrôler les panneaux et actualiser la vue.",enabled:true,builtIn:true,commands:[{id:"ws-hidden",name:"Afficher / masquer les fichiers cachés",action:"toggle-hidden"},{id:"ws-inspector",name:"Afficher / masquer l’inspecteur",action:"toggle-inspector"},{id:"ws-split",name:"Basculer le double panneau",action:"toggle-split"},{id:"ws-refresh",name:"Actualiser le dossier",action:"refresh"}]}
+    ];
+  }
+  function createWorkspaceProfile(){
+    const name=profileNameDraft.trim();
+    if(!name){error="Donne un nom au profil.";return;}
+    if(workspaceProfiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){error="Un profil porte déjà ce nom.";return;}
+    const profile:WorkspaceProfile={id:"profile-"+Date.now(),name:name.slice(0,48),description:profileDescriptionDraft.trim().slice(0,140)||"Profil personnalisé.",builtIn:false,snapshot:captureProfileSnapshot()};
+    workspaceProfiles=[...workspaceProfiles,profile];activeProfileId=profile.id;profileNameDraft="";profileDescriptionDraft="";
+  }
+  function updateActiveProfile(){
+    const profile=workspaceProfiles.find(p=>p.id===activeProfileId);
+    if(!profile||profile.builtIn){error="Crée une copie personnalisée pour modifier ce profil.";return;}
+    workspaceProfiles=workspaceProfiles.map(p=>p.id===profile.id?{...p,snapshot:captureProfileSnapshot()}:p);
+  }
+  function duplicateWorkspaceProfile(profile:WorkspaceProfile){
+    const copy:WorkspaceProfile={...profile,id:"profile-"+Date.now(),name:(profile.name+" (copie)").slice(0,48),builtIn:false,shortcut:undefined,snapshot:{...profile.snapshot,favorites:[...profile.snapshot.favorites],extensionPacks:profile.snapshot.extensionPacks.map(p=>({...p,commands:p.commands.map(c=>({...c}))}))}};
+    workspaceProfiles=[...workspaceProfiles,copy];activeProfileId=copy.id;
+  }
+  function deleteWorkspaceProfile(id:string){
+    const profile=workspaceProfiles.find(p=>p.id===id);if(!profile||profile.builtIn)return;
+    workspaceProfiles=workspaceProfiles.filter(p=>p.id!==id);
+    if(activeProfileId===id)activeProfileId="development";
+  }
+  function exportWorkspaceProfiles(){
+    const payload={format:"mrs-explorer-profiles",version:1,profiles:workspaceProfiles.filter(p=>!p.builtIn)};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="mrs-explorer-profiles.json";a.click();URL.revokeObjectURL(url);
+  }
+  async function importWorkspaceProfiles(event:Event){
+    const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;
+    try{
+      if(file.size>1024*1024)throw new Error("Fichier trop volumineux (limite 1 Mo).");
+      const data=JSON.parse(await file.text());
+      if(data.format!=="mrs-explorer-profiles"||!Array.isArray(data.profiles)||data.profiles.length>40)throw new Error("Format de profils invalide.");
+      const imported:WorkspaceProfile[]=data.profiles.map((raw:any)=>{
+        const p=raw.snapshot;
+        if(!raw.name||typeof raw.name!=="string"||!p||!["list","grid"].includes(p.view)||!["comfortable","compact","dense"].includes(p.density)||!["blue","violet","green","amber"].includes(p.accent)||!Array.isArray(p.favorites)||!Array.isArray(p.extensionPacks))throw new Error("Un profil contient des paramètres invalides.");
+        const validPacks:ExtensionPack[]=p.extensionPacks.map((pack:any)=>{
+          if(!pack.name||!Array.isArray(pack.commands)||pack.commands.length>100)throw new Error("Groupe d’extensions invalide.");
+          const commands=pack.commands.map((c:any)=>{
+            const steps=Array.isArray(c.steps)?c.steps:[c.action];const allowed:ExtensionAction[]=["copy-path","open-parent","search-current","toggle-hidden","toggle-inspector","toggle-split","refresh"];
+            if(!c.name||!steps.length||steps.length>12||steps.some((a:unknown)=>!allowed.includes(a as ExtensionAction)))throw new Error("Commande de profil invalide.");
+            return {id:"profile-cmd-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(c.name).slice(0,80),action:steps[0],steps,shortcut:typeof c.shortcut==="string"?c.shortcut.slice(0,24):"",condition:["any","file","folder"].includes(c.condition)?c.condition:"any",extensionFilter:typeof c.extensionFilter==="string"?c.extensionFilter.slice(0,16):""};
+          });
+          return {id:"profile-pack-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(pack.name).slice(0,48),description:String(pack.description||"").slice(0,140),enabled:!!pack.enabled,builtIn:false,commands};
+        });
+        return {id:"profile-import-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(raw.name).slice(0,48),description:String(raw.description||"Profil importé").slice(0,140),builtIn:false,snapshot:{treeOpen:!!p.treeOpen,detailsOpen:!!p.detailsOpen,splitOpen:!!p.splitOpen,showHidden:!!p.showHidden,view:p.view,density:p.density,accent:p.accent,treeWidth:Math.max(180,Math.min(420,Number(p.treeWidth)||238)),detailsWidth:Math.max(190,Math.min(420,Number(p.detailsWidth)||252)),secondaryWidth:Math.max(260,Math.min(720,Number(p.secondaryWidth)||380)),maxConcurrentTransfers:Math.max(1,Math.min(4,Number(p.maxConcurrentTransfers)||2)),sortBy:["name","type","size","modified"].includes(p.sortBy)?p.sortBy:"name",ascending:p.ascending!==false,favorites:p.favorites.filter((x:unknown)=>typeof x==="string").slice(0,100),extensionPacks:validPacks,path:typeof p.path==="string"?p.path.slice(0,1024):"",secondaryPath:typeof p.secondaryPath==="string"?p.secondaryPath.slice(0,1024):""}};
+      });
+      const names=new Set(workspaceProfiles.map(p=>p.name.toLowerCase()));
+      const unique=imported.map(p=>{let name=p.name,n=2;while(names.has(name.toLowerCase()))name=(p.name+" ("+(n++)+")").slice(0,48);names.add(name.toLowerCase());return {...p,name};});
+      workspaceProfiles=[...workspaceProfiles,...unique];profileImportError="";
+    }catch(e){profileImportError=String(e);}
+    finally{input.value="";}
+  }
+  function resetWorkspaceProfiles(){workspaceProfiles=builtInProfiles;activeProfileId="development";}
   function applyPreset(id:string){
     const p=presets.find(x=>x.id===id)??customPresets.find(x=>x.id===id);if(!p)return;
     treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;
@@ -467,6 +558,7 @@
     const typing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target instanceof HTMLSelectElement;
     const mod=e.ctrlKey||e.metaKey;
     const key=e.key.toLowerCase();
+    if(e.ctrlKey&&e.altKey&&["1","2","3","4"].includes(e.key)){const profile=workspaceProfiles.find(p=>p.builtIn&&p.shortcut==="Ctrl+Alt+"+e.key);if(profile){e.preventDefault();void applyWorkspaceProfile(profile);return;}}
     if(mod&&e.shiftKey&&key==="x"){e.preventDefault();extensionsOpen=!extensionsOpen;return;}
     if(!typing){const shortcut=extensionPacks.filter(p=>p.enabled).flatMap(p=>p.commands).find(c=>c.shortcut&&matchesShortcut(e,c.shortcut));if(shortcut){e.preventDefault();void runExtensionCommand(shortcut);return;}}
     if(mod&&key==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());return;}
@@ -559,7 +651,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];extensionPacks=s.extensions??extensionPacks;treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));
+        showHidden=s.showHidden??false;favorites=s.favorites??[];extensionPacks=s.extensions??extensionPacks;treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));workspaceProfiles=Array.isArray(s.workspaceProfiles)&&s.workspaceProfiles.length?[...builtInProfiles,...s.workspaceProfiles.filter((p:WorkspaceProfile)=>!p.builtIn)]:builtInProfiles;activeProfileId=workspaceProfiles.some(p=>p.id===s.activeProfileId)?s.activeProfileId:"development";
       }
     }catch{}
     try{
@@ -568,7 +660,7 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets,maxConcurrentTransfers,extensions:extensionPacks}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets,maxConcurrentTransfers,extensions:extensionPacks,workspaceProfiles,activeProfileId}));
     if(historyLoaded)localStorage.setItem("mrs-explorer-history",JSON.stringify(operationHistory));
   });
   onMount(()=>{
@@ -613,6 +705,7 @@
       <button class="tool-button" class:active={globalSearchOpen} title="Recherche globale indexée" onclick={openGlobalSearch}>⌕</button>
       <button class="tool-button" class:active={shortcutsOpen} title="Raccourcis clavier" onclick={()=>shortcutsOpen=!shortcutsOpen}>⌨</button>
       <button class="tool-button" class:active={extensionsOpen} title="Extensions et commandes" onclick={()=>extensionsOpen=!extensionsOpen}>⌘</button>
+      <button class="tool-button" class:active={profilesOpen} title="Profils de travail" onclick={()=>profilesOpen=!profilesOpen}>▣</button>
     </div>
   </header>
 
@@ -915,6 +1008,31 @@
       {/each}
       {#if !extensionPacks.some(p=>p.enabled&&p.commands.some(c=>canRunExtensionCommand(c,selectedEntry)))}<small>Aucune commande compatible</small>{/if}
     </div>
+  {/if}
+  {#if profilesOpen}
+    <div class="settings-backdrop" onclick={()=>profilesOpen=false}></div>
+    <section class="settings-panel profiles-panel">
+      <div class="settings-title"><div><div class="eyebrow">MRS WORKSPACES</div><h2>Profils de travail</h2></div><button class="subtle-button" onclick={()=>profilesOpen=false}>×</button></div>
+      <div class="profile-active-line"><span>PROFIL ACTIF</span><b>{workspaceProfiles.find(p=>p.id===activeProfileId)?.name||"Personnalisé"}</b></div>
+      <div class="profile-list">
+        {#each workspaceProfiles as profile (profile.id)}
+          <article class:profile-selected={activeProfileId===profile.id} class="profile-card">
+            <div class="profile-card-top"><div><b>{profile.name}</b><small>{profile.description}</small></div>{#if profile.builtIn}<span class="profile-shortcut">{profile.shortcut}</span>{:else}<span class="profile-custom-tag">PERSONNALISÉ</span>{/if}</div>
+            <div class="profile-card-actions"><button class="extension-run" onclick={()=>applyWorkspaceProfile(profile)}>{activeProfileId===profile.id?"Profil actif":"Appliquer"}</button><button class="extension-run" onclick={()=>duplicateWorkspaceProfile(profile)}>Dupliquer</button>{#if !profile.builtIn}<button class="extension-remove" onclick={()=>deleteWorkspaceProfile(profile.id)}>×</button>{/if}</div>
+          </article>
+        {/each}
+      </div>
+      <div class="settings-section">
+        <label>CRÉER UN PROFIL DEPUIS L’ESPACE ACTUEL</label>
+        <input class="extension-input" placeholder="Nom du profil" bind:value={profileNameDraft}/>
+        <input class="extension-input" placeholder="Description (facultative)" bind:value={profileDescriptionDraft}/>
+        <button class="search-primary" onclick={createWorkspaceProfile}>＋ Enregistrer l’espace actuel comme profil</button>
+        <button class="extension-run" onclick={updateActiveProfile}>Mettre à jour le profil personnalisé actif</button>
+      </div>
+      <div class="extension-transfer"><button class="extension-run" onclick={exportWorkspaceProfiles}>Exporter les profils JSON</button><label class="extension-run">Importer des profils<input type="file" accept=".json,application/json" hidden onchange={importWorkspaceProfiles}/></label></div>
+      {#if profileImportError}<div class="settings-note" role="alert">{profileImportError}</div>{/if}
+      <div class="settings-note">Raccourcis intégrés : Ctrl+Alt+1 Développement · 2 Gaming · 3 Création · 4 Administration. Les profils personnalisés mémorisent la disposition, les panneaux, les commandes, les raccourcis, les favoris et les réglages de transfert.</div>
+    </section>
   {/if}
   {#if extensionsOpen}
     <div class="settings-backdrop" onclick={()=>extensionsOpen=false}></div>
