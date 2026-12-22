@@ -1031,13 +1031,18 @@
       </div>
       <div class="settings-section">
         <label>CRÉER UN PROFIL DEPUIS L’ESPACE ACTUEL</label>
-        <input class="extension-input" placeholder="Nom du profil" bind:value={profileNameDraft}/>
-        <input class="extension-input" placeholder="Description (facultative)" bind:value={profileDescriptionDraft}/>
-        <button class="search-primary" onclick={createWorkspaceProfile}>＋ Enregistrer l’espace actuel comme profil</button>
-        <button class="extension-run" onclick={updateActiveProfile}>Mettre à jour le profil personnalisé actif</button>
+        <input class="extension-input" maxlength="48" placeholder="Nom du profil" bind:value={profileNameDraft}/>
+        <input class="extension-input" maxlength="140" placeholder="Description (facultative)" bind:value={profileDescriptionDraft}/>
+        <button class="search-primary" disabled={!profileNameDraft.trim()||workspaceProfiles.length>=45} onclick={createWorkspaceProfile}>＋ Enregistrer l’espace actuel comme profil</button>
+        {#if workspaceProfiles.find(p=>p.id===activeProfileId&&!p.builtIn)}
+          <button class="extension-run" onclick={updateActiveProfile}>Enregistrer les modifications du profil actif</button>
+        {:else}
+          <div class="settings-note">Pour modifier un profil intégré, duplique-le puis enregistre tes changements dans la copie.</div>
+        {/if}
       </div>
       <div class="extension-transfer"><button class="extension-run" onclick={exportWorkspaceProfiles}>Exporter les profils JSON</button><label class="extension-run">Importer des profils<input type="file" accept=".json,application/json" hidden onchange={importWorkspaceProfiles}/></label></div>
-      {#if profileImportError}<div class="settings-note" role="alert">{profileImportError}</div>{/if}
+      {#if profileImportError}<div class="settings-note profile-error" role="alert">{profileImportError}</div>{/if}
+      {#if error}<div class="settings-note profile-error" role="status">{error}</div>{/if}
       <div class="settings-note">Raccourcis intégrés : Ctrl+Alt+1 Développement · 2 Gaming · 3 Création · 4 Administration. Les profils personnalisés mémorisent la disposition, les panneaux, les commandes, les raccourcis, les favoris et les réglages de transfert.</div>
     </section>
   {/if}
