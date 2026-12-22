@@ -35,9 +35,16 @@ cargo check
 cargo run --release
 ```
 
-## Scope
+## Spotify integration (initial engine milestone)
 
-This version is a local music player. It does not stream the Spotify catalogue, import Spotify playlists, or access Spotify account data. Those require supported Spotify platform access and are not simulated by this app.
+- MRS Music can launch and control the official Spotify Soloist headless playback engine on Windows.
+- Spotify Desktop is not required to remain running. Soloist is a separate, lightweight background playback process controlled by MRS.
+- Select the user's own `soloist.exe`, configure its personal API key through Soloist's setup prompt, then start the engine from the Spotify page in MRS Music.
+- Pair Soloist once as a Spotify Connect device using a Spotify app on the same network. The Spotify desktop app does not need to stay open afterward.
+- MRS can play a Spotify track, album, playlist, show or episode from a Spotify link/URI, control playback, and add tracks to the Soloist queue.
+- Soloist binaries and API keys are not bundled or redistributed. Each user obtains their own build and API key from Spotify.
+
+This is the playback-engine milestone only. In-app catalogue search, browsing, artist/album pages, library sync and OAuth-based account access are not implemented yet; the current local-file library remains available.
 
 
 ## Metadata, artwork and queue
