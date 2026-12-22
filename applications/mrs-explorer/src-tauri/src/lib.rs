@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
@@ -10,7 +10,7 @@ use std::{
     },
     time::Instant,
 };
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, State};
 
 #[derive(Default)]
 struct TransferRegistry(Mutex<HashMap<String, Arc<TransferControl>>>);
@@ -18,6 +18,26 @@ struct TransferRegistry(Mutex<HashMap<String, Arc<TransferControl>>>);
 struct TransferControl {
     cancelled: AtomicBool,
     paused: AtomicBool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferRequest {
+    id: String,
+    source: String,
+    destination_dir: String,
+    mode: String,
+    conflict_action: String,
+    destination_name: Option<String>,
+}
+
+struct CopyProgress<'a> {
+    control: &'a TransferControl,
+    app: &'a tauri::AppHandle,
+    id: &'a str,
+    total: u64,
+    transferred: &'a mut u64,
+    started: Instant,
 }
 
 #[derive(Clone, Serialize)]
@@ -105,14 +125,9 @@ fn total_bytes(path: &Path, control: &TransferControl) -> Result<u64, String> {
 fn copy_with_progress(
     source: &Path,
     destination: &Path,
-    control: &TransferControl,
-    app: &tauri::AppHandle,
-    id: &str,
-    total: u64,
-    transferred: &mut u64,
-    started: Instant,
+    progress: &mut CopyProgress<'_>,
 ) -> Result<(), String> {
-    check_transfer(control)?;
+    check_transfer(progress.control)?;
     let metadata = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
     if metadata.file_type().is_symlink() {
         return Err(format!(
@@ -127,12 +142,7 @@ fn copy_with_progress(
             copy_with_progress(
                 &item.path(),
                 &destination.join(item.file_name()),
-                control,
-                app,
-                id,
-                total,
-                transferred,
-                started,
+                progress,
             )?;
         }
     } else {
@@ -140,7 +150,7 @@ fn copy_with_progress(
         let mut output = fs::File::create(destination).map_err(|e| e.to_string())?;
         let mut buffer = vec![0u8; 1024 * 1024];
         loop {
-            check_transfer(control)?;
+            check_transfer(progress.control)?;
             let count = input.read(&mut buffer).map_err(|e| e.to_string())?;
             if count == 0 {
                 break;
@@ -148,19 +158,19 @@ fn copy_with_progress(
             output
                 .write_all(&buffer[..count])
                 .map_err(|e| e.to_string())?;
-            *transferred = transferred.saturating_add(count as u64);
+            *progress.transferred = progress.transferred.saturating_add(count as u64);
             emit_transfer(
-                app,
-                id,
-                if control.paused.load(Ordering::Relaxed) {
+                progress.app,
+                progress.id,
+                if progress.control.paused.load(Ordering::Relaxed) {
                     "paused"
                 } else {
                     "running"
                 },
                 &source.to_string_lossy(),
-                *transferred,
-                total,
-                started,
+                *progress.transferred,
+                progress.total,
+                progress.started,
             );
         }
         output.flush().map_err(|e| e.to_string())?;
@@ -657,13 +667,9 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
 async fn transfer_path(
     app: tauri::AppHandle,
     registry: State<'_, TransferRegistry>,
-    id: String,
-    source: String,
-    destination_dir: String,
-    mode: String,
-    conflict_action: String,
-    destination_name: Option<String>,
+    request: TransferRequest,
 ) -> Result<String, String> {
+    let TransferRequest { id, source, destination_dir, mode, conflict_action, destination_name } = request;
     let source = PathBuf::from(source)
         .canonicalize()
         .map_err(|e| e.to_string())?;
@@ -770,16 +776,15 @@ async fn transfer_path(
             .ok_or("Destination sans dossier parent.")?;
         let staged = staging_path(parent)?;
         let mut transferred = 0u64;
-        if let Err(error) = copy_with_progress(
-            &source,
-            &staged,
-            &control,
-            &app_handle,
-            &id_for_task,
+        let mut progress = CopyProgress {
+            control: &control,
+            app: &app_handle,
+            id: &id_for_task,
             total,
-            &mut transferred,
+            transferred: &mut transferred,
             started,
-        ) {
+        };
+        if let Err(error) = copy_with_progress(&source, &staged, &mut progress) {
             cleanup_staging(&staged);
             emit_transfer(
                 &app_handle,
@@ -883,7 +888,7 @@ fn is_hidden_index_entry(entry: &walkdir::DirEntry) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        return name.starts_with('.')
+        name.starts_with('.')
             || entry
                 .metadata()
                 .map(|metadata| metadata.file_attributes() & 0x2 != 0)
@@ -1017,7 +1022,7 @@ async fn index_directories(
                             extension,
                         });
                         scanned += 1;
-                        if scanned % 250 == 0 {
+                        if scanned.is_multiple_of(250) {
                             let _ = app.emit(
                                 "mrs-index-progress",
                                 IndexProgress {
@@ -1034,7 +1039,7 @@ async fn index_directories(
                 }
             }
         }
-        indexed.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+        indexed.sort_by_key(|a| a.path.to_lowercase());
         let count = indexed.len() as u64;
         *index_store.lock().map_err(|_| "Index indisponible.")? = indexed;
         let _ = app.emit(
@@ -1133,7 +1138,7 @@ struct RecycleEntry {
 fn list_recycle_bin() -> Result<Vec<RecycleEntry>, String> {
     let mut items = trash::os_limited::list()
         .map_err(|e| format!("Lecture de la corbeille impossible : {e}"))?;
-    items.sort_by(|a, b| b.time_deleted.cmp(&a.time_deleted));
+    items.sort_by_key(|a| std::cmp::Reverse(a.time_deleted));
     Ok(items
         .into_iter()
         .map(|item| RecycleEntry {
