@@ -103,7 +103,6 @@ struct PreviewResult {
 #[tauri::command]
 fn preview_file(path: String) -> Result<PreviewResult, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use std::io::Read;
 
     const MAX_TEXT_BYTES: u64 = 1024 * 1024;
     const MAX_MEDIA_BYTES: u64 = 24 * 1024 * 1024;
