@@ -28,7 +28,7 @@
   let detailsResizing = $state(false);
   let detailsResizeOriginX = 0;
   let detailsResizeOriginWidth = 252;
-  let customPresets = $state<{id:string;name:string;tree:boolean;details:boolean;split:boolean;view:"list"|"grid";density:Density;accent:string;treeWidth:number;detailsWidth:number}[]>([]);
+  let customPresets = $state<{id:string;name:string;tree:boolean;details:boolean;split:boolean;hidden:boolean;view:"list"|"grid";density:Density;accent:string;treeWidth:number;detailsWidth:number;secondaryWidth:number}[]>([]);
   let shortcutsOpen = $state(false);
   let treeOpen = $state(true);
   let splitOpen = $state(false);
@@ -190,13 +190,13 @@
     if("treeWidth" in p)treeWidth=p.treeWidth;
     if("detailsWidth" in p)detailsWidth=p.detailsWidth;
     if("secondaryWidth" in p)secondaryWidth=p.secondaryWidth;
-    if("split" in p)splitOpen=p.split;
+    if("split" in p){splitOpen=p.split;if(p.split)void navigateSecondary(secondaryPath||currentPath);}
     if("hidden" in p)showHidden=p.hidden;
     settingsOpen=false;refresh();
   }
   function savePreset(){
     const name=prompt("Nom de cette disposition :")?.trim();if(!name)return;
-    const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,view,density,accent,treeWidth,detailsWidth,secondaryWidth};
+    const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,hidden:showHidden,view,density,accent,treeWidth,detailsWidth,secondaryWidth};
     customPresets=[...customPresets,preset];
   }
   function startDetailsResize(e:PointerEvent){e.preventDefault();detailsResizing=true;detailsResizeOriginX=e.clientX;detailsResizeOriginWidth=detailsWidth;}
