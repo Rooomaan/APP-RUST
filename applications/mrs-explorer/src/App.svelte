@@ -241,6 +241,9 @@
   }
   async function dropInto(event:DragEvent,destination:string){
     event.preventDefault();const source=event.dataTransfer?.getData("text/plain");if(!source||source===destination)return;
+    const sourceParent=source.slice(0,Math.max(source.lastIndexOf("\\"),source.lastIndexOf("/"))+1).replace(/[\\\\/]+$/,"").toLowerCase();
+    const targetParent=destination.replace(/[\\\\/]+$/,"").toLowerCase();
+    if(sourceParent===targetParent)return;
     const mode=confirm("Déplacer l’élément ici ?\nChoisir Annuler pour le copier.")?"move":"copy";await enqueueTransfer(source,destination,mode);
   }
   function createFolder(){const name=prompt("Nom du nouveau dossier :")?.trim();if(name)enqueueOperation({kind:"mkdir",source:currentPath,destination:currentPath,name});}
