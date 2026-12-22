@@ -25,6 +25,10 @@
   let ascending = $state(true);
   let detailsOpen = $state(true);
   let treeOpen = $state(true);
+  let treeWidth = $state(238);
+  let treeResizing = $state(false);
+  let resizeOriginX = 0;
+  let resizeOriginWidth = 238;
   let settingsOpen = $state(false);
   let density = $state<Density>("compact");
   let accent = $state("blue");
@@ -153,6 +157,23 @@
     treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;showHidden=p.hidden;settingsOpen=false;refresh();
   }
   function toggleSort(key:SortKey){if(sortBy===key)ascending=!ascending;else{sortBy=key;ascending=true;}}
+  function startTreeResize(e:PointerEvent){e.preventDefault();treeResizing=true;resizeOriginX=e.clientX;resizeOriginWidth=treeWidth;}
+  function resizeTree(e:PointerEvent){if(!treeResizing)return;treeWidth=Math.max(180,Math.min(420,resizeOriginWidth+e.clientX-resizeOriginX));}
+  function stopTreeResize(){treeResizing=false;}
+  function collapseTree(){expanded=new Set();}
+  async function expandCurrentBranch(){
+    const separator=currentPath.includes("\\")?"\\":"/";
+    const parts=currentPath.split(/[\\/]/).filter(Boolean);
+    let path="";
+    for(const part of parts){
+      path=path?path+separator+part:path?part:path+part+separator;
+      if(!path.endsWith(separator))path+=separator;
+      if(!expanded.has(path)){
+        expanded=new Set([...expanded,path]);
+        if(!children.has(path)){try{children=new Map([...children,[path,await readDirectory(path)]]);}catch{}}
+      }
+    }
+  }
   function toggleFavorite(path=currentPath){
     if(!path)return;
     favorites=favorites.includes(path)?favorites.filter(p=>p!==path):[...favorites,path];
@@ -165,7 +186,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];
+        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));
       }
     }catch{}
     try{
@@ -174,7 +195,7 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,detailsOpen,view,density,accent,showHidden,favorites}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,view,density,accent,showHidden,favorites}));
   });
   function onKeydown(e:KeyboardEvent){
     const target=e.target;
@@ -213,7 +234,7 @@
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
-<svelte:window onkeydown={onKeydown}/>
+<svelte:window onkeydown={onKeydown} onpointermove={resizeTree} onpointerup={stopTreeResize}/>
 
 <div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
@@ -255,8 +276,8 @@
 
   <div class="main-layout">
     {#if treeOpen}
-      <aside class="tree-sidebar">
-        <div class="pane-heading"><span>EXPLORER</span><button class="subtle-button" onclick={()=>treeOpen=false}>‹</button></div>
+      <aside class="tree-sidebar" style="width:{treeWidth}px">
+        <div class="pane-heading"><span>EXPLORER</span><div class="tree-heading-actions"><button class="tree-mini-action" onclick={expandCurrentBranch} title="Déployer le chemin actuel">◎</button><button class="tree-mini-action" onclick={collapseTree} title="Réduire toutes les branches">⌄</button><button class="subtle-button" onclick={()=>treeOpen=false} title="Masquer l’arborescence">‹</button></div></div>
         <div class="quick-access">
           <div class="group-label">NAVIGATION</div>
           <button class="place-row" class:current={currentPath===drives[0]} onclick={()=>drives[0]&&navigate(drives[0])}><span class="place-icon">⌂</span><span>Ce PC</span><kbd>PC</kbd></button>
@@ -283,6 +304,7 @@
         </div>
         <div class="sidebar-bottom"><span class="live-dot"></span><span>Accès au système de fichiers</span></div>
       </aside>
+      <div class="tree-resize-handle" class:dragging={treeResizing} role="separator" aria-label="Redimensionner l’arborescence" aria-orientation="vertical" onpointerdown={startTreeResize} ondblclick={()=>treeWidth=238}><span></span></div>
     {/if}
 
     <main class="file-workspace">
