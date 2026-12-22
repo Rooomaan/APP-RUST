@@ -325,6 +325,40 @@ fn control_transfer(registry: State<'_, TransferRegistry>, id: String, action: S
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecycleEntry {
+    id: String,
+    name: String,
+    original_path: String,
+    deleted_at: i64,
+}
+
+#[tauri::command]
+fn list_recycle_bin() -> Result<Vec<RecycleEntry>, String> {
+    let mut items = trash::os_limited::list().map_err(|e| format!("Lecture de la corbeille impossible : {e}"))?;
+    items.sort_by(|a, b| b.time_deleted.cmp(&a.time_deleted));
+    Ok(items.into_iter().map(|item| RecycleEntry {
+        id: item.id.to_string_lossy().to_string(),
+        name: item.name.to_string_lossy().to_string(),
+        original_path: item.original_path().to_string_lossy().to_string(),
+        deleted_at: item.time_deleted,
+    }).collect())
+}
+
+#[tauri::command]
+fn restore_recycle_item(original_path: String) -> Result<(), String> {
+    let items = trash::os_limited::list().map_err(|e| format!("Lecture de la corbeille impossible : {e}"))?;
+    let item = items.into_iter().find(|item| item.original_path().to_string_lossy() == original_path)
+        .ok_or("Élément introuvable dans la corbeille. Il a peut-être déjà été restauré ou supprimé.")?;
+    trash::os_limited::restore_all(vec![item]).map_err(|e| format!("Restauration impossible : {e}"))
+}
+
+#[tauri::command]
+fn path_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
 #[tauri::command]
 fn delete_path(path: String) -> Result<(), String> {
     let target = PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
@@ -336,7 +370,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(TransferRegistry::default())
         .invoke_handler(tauri::generate_handler![
-            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer
+            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer, list_recycle_bin, restore_recycle_item, path_exists
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au démarrage de MRS Explorer");
