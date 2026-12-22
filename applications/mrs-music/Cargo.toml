@@ -17,6 +17,7 @@ rand = "0.8"
 lofty = "0.22"
 souvlaki = "0.8.3"
 raw-window-handle = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 
 [profile.release]
 opt-level = 3
