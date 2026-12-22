@@ -182,7 +182,10 @@
         }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
       }
     }finally{
-      processingQueue=false;await refresh();
+      processingQueue=false;
+      const moves=operationQueue.filter(op=>op.kind==="move");
+      if(moves.length&&moves.every(op=>op.status==="done"))clipboardItems=[];
+      await refresh();
       if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
     }
   }
@@ -196,7 +199,7 @@
   function pasteFiles(){
     if(!clipboardItems.length){error="Le presse-papiers de fichiers est vide.";return;}
     const items=[...clipboardItems];for(const source of items)enqueueOperation({kind:clipboardMode,source,destination:currentPath});
-    if(clipboardMode==="move")clipboardItems=[];
+
   }
   function deleteSelected(){
     const paths=selectedFilePaths();if(!paths.length)return;
