@@ -21,8 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: applications/mrs-explorer/package-lock.json
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -39,8 +37,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: applications/mrs-explorer
-          tagName: mrs-explorer-v${{ steps.version.outputs.version }}
-          releaseName: "MRS Explorer v${{ steps.version.outputs.version }}"
+          tagName: mrs-explorer-v__VERSION__
+          releaseName: "MRS Explorer v__VERSION__"
           releaseBody: |
             Première version de MRS Explorer pour Windows.
 
