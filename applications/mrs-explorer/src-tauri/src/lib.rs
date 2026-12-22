@@ -343,6 +343,17 @@ fn control_transfer(registry: State<'_, TransferRegistry>, id: String, action: S
     Ok(())
 }
 
+fn is_hidden_index_entry(entry: &walkdir::DirEntry) -> bool {
+    let name = entry.file_name().to_string_lossy();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        return name.starts_with('.') || entry.metadata().map(|metadata| metadata.file_attributes() & 0x2 != 0).unwrap_or(false);
+    }
+    #[cfg(not(windows))]
+    { name.starts_with('.') }
+}
+
 #[derive(Default)]
 struct SearchIndex(Arc<Mutex<Vec<IndexedEntry>>>);
 
@@ -394,7 +405,7 @@ async fn index_directories(app: tauri::AppHandle, index: State<'_, SearchIndex>,
             for item in walkdir::WalkDir::new(&root_path).follow_links(false).max_open(32).into_iter().filter_entry(|entry| {
                 if entry.depth() == 0 { return true; }
                 let name = entry.file_name().to_string_lossy();
-                if !include_hidden && name.starts_with('.') { return false; }
+                if !include_hidden && is_hidden_index_entry(entry) { return false; }
                 if entry.file_type().is_dir() && matches!(name.to_lowercase().as_str(), "$recycle.bin" | "system volume information" | "winsxs" | "node_modules" | ".git") { return false; }
                 true
             }) {
