@@ -96,8 +96,18 @@ impl MrsMusic {
         let save_path = dirs::data_dir().map(|p| p.join("MRS").join("Music").join("library.json"));
         let saved = save_path.as_ref().and_then(|p| fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str::<SavedData>(&s).ok()).unwrap_or_default();
+        let mut tracks = saved.library;
+        for track in &mut tracks {
+            if track.artist.is_empty() || track.album.is_empty() || track.cover_path.is_none() {
+                let (tag_title, artist, album, cover) = read_audio_metadata(&track.path);
+                if !artist.is_empty() { track.artist = artist; }
+                if !album.is_empty() { track.album = album; }
+                if cover.is_some() { track.cover_path = cover; }
+                if track.title.trim().is_empty() { track.title = tag_title; }
+            }
+        }
         Self {
-            tracks: saved.library,
+            tracks,
             liked: saved.liked,
             playlists: saved.playlists,
             queue: Vec::new(),
@@ -174,9 +184,15 @@ impl MrsMusic {
     fn sync_media_metadata(&mut self) {
         if let (Some(controls), Some(path)) = (self.media_controls.as_mut(), self.current.as_ref()) {
             if let Some(track) = self.tracks.iter().find(|t| &t.path == path) {
+                let cover_url = track.cover_path.as_ref()
+                    .and_then(|path| url::Url::from_file_path(path).ok())
+                    .map(|url| url.to_string());
                 let _ = controls.set_metadata(MediaMetadata {
-                    title: Some(&track.title), artist: Some(&track.artist), album: Some(&track.album),
-                    ..Default::default()
+                    title: Some(&track.title),
+                    artist: if track.artist.is_empty() { None } else { Some(&track.artist) },
+                    album: if track.album.is_empty() { None } else { Some(&track.album) },
+                    cover_url: cover_url.as_deref(),
+                    duration: (self.current_duration > 0.0).then(|| Duration::from_secs_f32(self.current_duration)),
                 });
             }
         }
