@@ -1037,7 +1037,7 @@
       <div class="profile-active-line"><span>PROFIL ACTIF</span><b>{workspaceProfiles.find(p=>p.id===activeProfileId)?.name||"Personnalisé"}</b></div>
       <div class="profile-list">
         {#each workspaceProfiles as profile (profile.id)}
-          <article  class={["profile-card", { profile-selected: activeProfileId===profile.id }]}>
+          <article  class={["profile-card", { "profile-selected": activeProfileId===profile.id }]}>
             <div class="profile-card-top"><div><b>{profile.name}</b><small>{profile.description}</small></div>{#if profile.builtIn}<span class="profile-shortcut">{profile.shortcut}</span>{:else}<span class="profile-custom-tag">PERSONNALISÉ</span>{/if}</div>
             <div class="profile-card-actions"><button class="extension-run" onclick={()=>applyWorkspaceProfile(profile)}>{activeProfileId===profile.id?"Profil actif":"Appliquer"}</button><button class="extension-run" onclick={()=>duplicateWorkspaceProfile(profile)}>Dupliquer</button>{#if !profile.builtIn}<button class="extension-remove" onclick={()=>deleteWorkspaceProfile(profile.id)}>×</button>{/if}</div>
           </article>
