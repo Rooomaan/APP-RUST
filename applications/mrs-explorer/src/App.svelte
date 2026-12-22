@@ -231,7 +231,7 @@
   async function restoreRecycleEntry(item:RecycleEntry){try{await invoke("restore_recycle_item",{originalPath:item.originalPath});recycleEntries=recycleEntries.filter(x=>x.id!==item.id);await refresh();}catch(e){error=String(e);}}
   async function enqueueTransfer(source:string,destination:string,mode:"copy"|"move"){
     const name=source.split(/[\\\\/]/).pop()??source;
-    const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\")?"\\\\":"/")+name;
+    const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\")?"\\":"/")+name;
     let conflictAction:"replace"|"rename"|"skip"="skip";let destinationName:string|undefined;
     if(await invoke<boolean>("path_exists",{path:target})){
       const choice=prompt("Un élément nommé « "+name+" » existe déjà.\nR = remplacer (l'ancien ira dans la corbeille)\nN = conserver les deux avec un nouveau nom\nI = ignorer","N")?.trim().toLowerCase();
