@@ -175,6 +175,7 @@ impl MrsMusic {
                 self.sink = Some(sink);
                 self.current = Some(path.to_path_buf());
                 self.selected = Some(path.to_path_buf());
+                self.queue.retain(|queued| queued != path);
                 self.status = format!("Lecture · {title}");
             }
             Err(error) => self.status = format!("Décodage impossible : {error}"),
@@ -585,11 +586,21 @@ impl eframe::App for MrsMusic {
                                                     ui.close_menu();
                                                 }
                                             }
-                                            if ui.button("Retirer de la file").clicked() {
-                                                self.queue.retain(|p| p != path);
-                                                ui.close_menu();
-                                            }
                                         });
+                                    }
+                                    if self.view == View::Queue || matches!(self.view, View::Playlist(_)) {
+                                        if ui.small_button("×").on_hover_text("Retirer de cette liste").clicked() {
+                                            match self.view {
+                                                View::Queue => self.queue.retain(|p| p != path),
+                                                View::Playlist(index) => {
+                                                    if let Some(playlist) = self.playlists.get_mut(index) {
+                                                        playlist.tracks.retain(|p| p != path);
+                                                    }
+                                                    self.save();
+                                                }
+                                                _ => {}
+                                            }
+                                        }
                                     }
                                 });
                             }
