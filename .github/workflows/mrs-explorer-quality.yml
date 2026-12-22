@@ -47,7 +47,7 @@ jobs:
         working-directory: applications/mrs-explorer/src-tauri
         run: |
           cargo fmt --all
-          git add applications/mrs-explorer/src-tauri/src/lib.rs applications/mrs-explorer/src-tauri/src/tests.rs
+          git add src/lib.rs src/tests.rs
           if (-not (git diff --cached --quiet)) {
             git commit -m "style(mrs-explorer): format transactional transfer code"
             git push origin HEAD:main-app
