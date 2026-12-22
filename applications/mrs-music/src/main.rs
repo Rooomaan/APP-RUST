@@ -1,5 +1,7 @@
 use eframe::egui;
-use rodio::{Decoder, OutputStream, Sink};
+use rand::seq::SliceRandom;
+use rodio::{Decoder, OutputStream, Sink, Source};
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::BufReader,
@@ -14,39 +16,102 @@ const BORDER: egui::Color32 = egui::Color32::from_rgba_premultiplied(150, 180, 2
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(115, 231, 183);
 const MUTED: egui::Color32 = egui::Color32::from_rgb(139, 153, 169);
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Track {
     path: PathBuf,
     title: String,
 }
 
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct Playlist {
+    name: String,
+    tracks: Vec<PathBuf>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct SavedData {
+    library: Vec<Track>,
+    liked: Vec<PathBuf>,
+    playlists: Vec<Playlist>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Home,
+    Library,
+    Liked,
+    Queue,
+    Playlist(usize),
+}
+
 struct MrsMusic {
     tracks: Vec<Track>,
-    selected: Option<usize>,
-    current: Option<usize>,
+    liked: Vec<PathBuf>,
+    playlists: Vec<Playlist>,
+    queue: Vec<PathBuf>,
+    selected: Option<PathBuf>,
+    current: Option<PathBuf>,
     stream: Option<OutputStream>,
     sink: Option<Sink>,
+    current_duration: f32,
     search: String,
+    playlist_name: String,
     status: String,
     volume: f32,
+    shuffle: bool,
+    repeat: u8,
+    view: View,
+    save_path: Option<PathBuf>,
+    last_save: String,
 }
 
 impl Default for MrsMusic {
     fn default() -> Self {
+        let save_path = dirs::data_dir().map(|p| p.join("MRS").join("Music").join("library.json"));
+        let saved = save_path.as_ref().and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str::<SavedData>(&s).ok()).unwrap_or_default();
         Self {
-            tracks: Vec::new(),
+            tracks: saved.library,
+            liked: saved.liked,
+            playlists: saved.playlists,
+            queue: Vec::new(),
             selected: None,
             current: None,
             stream: None,
             sink: None,
+            current_duration: 0.0,
             search: String::new(),
-            status: "Importe tes premiers morceaux".into(),
+            playlist_name: String::new(),
+            status: "Bibliothèque prête".into(),
             volume: 0.72,
+            shuffle: false,
+            repeat: 0,
+            view: View::Home,
+            save_path,
+            last_save: String::new(),
         }
     }
 }
 
 impl MrsMusic {
+    fn save(&mut self) {
+        let Some(path) = &self.save_path else { return };
+        let data = SavedData {
+            library: self.tracks.clone(),
+            liked: self.liked.clone(),
+            playlists: self.playlists.clone(),
+        };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        match serde_json::to_string_pretty(&data)
+            .map_err(|e| e.to_string())
+            .and_then(|json| fs::write(path, json).map_err(|e| e.to_string())) {
+            Ok(()) => self.last_save = "Enregistré".into(),
+            Err(e) => self.last_save = format!("Sauvegarde impossible : {e}"),
+        }
+    }
+
     fn add_files(&mut self, paths: Vec<PathBuf>) {
         let mut added = 0;
         for path in paths {
@@ -59,9 +124,10 @@ impl MrsMusic {
         }
         self.tracks.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
         self.status = format!("{added} nouveau(x) titre(s) · {} dans la bibliothèque", self.tracks.len());
-        if self.selected.is_none() && !self.tracks.is_empty() {
-            self.selected = Some(0);
+        if self.selected.is_none() {
+            self.selected = self.tracks.first().map(|t| t.path.clone());
         }
+        self.save();
     }
 
     fn add_folder(&mut self, root: &Path) {
@@ -70,9 +136,16 @@ impl MrsMusic {
         self.add_files(found);
     }
 
-    fn play_index(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else { return };
-        let file = match File::open(&track.path) {
+    fn title_for(&self, path: &Path) -> String {
+        self.tracks.iter().find(|t| t.path == path)
+            .map(|t| t.title.clone()).unwrap_or_else(|| path.file_stem()
+                .and_then(|s| s.to_str()).unwrap_or("Sans titre").to_owned())
+    }
+
+    fn play_path(&mut self, path: &Path) {
+        let Some(track) = self.tracks.iter().find(|t| t.path == path) else { return };
+        let title = track.title.clone();
+        let file = match File::open(path) {
             Ok(file) => file,
             Err(error) => {
                 self.status = format!("Ouverture impossible : {error}");
@@ -95,13 +168,14 @@ impl MrsMusic {
         };
         match Decoder::new(BufReader::new(file)) {
             Ok(source) => {
+                self.current_duration = source.total_duration().map(|d| d.as_secs_f32()).unwrap_or(0.0);
                 sink.set_volume(self.volume);
                 sink.append(source);
                 self.stream = Some(stream);
                 self.sink = Some(sink);
-                self.current = Some(index);
-                self.selected = Some(index);
-                self.status = format!("Lecture · {}", track.title);
+                self.current = Some(path.to_path_buf());
+                self.selected = Some(path.to_path_buf());
+                self.status = format!("Lecture · {title}");
             }
             Err(error) => self.status = format!("Décodage impossible : {error}"),
         }
@@ -116,29 +190,129 @@ impl MrsMusic {
                 sink.pause();
                 self.status = "Lecture en pause".into();
             }
-        } else if let Some(index) = self.selected {
-            self.play_index(index);
-        } else if !self.tracks.is_empty() {
-            self.play_index(0);
+        } else if let Some(path) = self.selected.clone() {
+            self.play_path(&path);
+        } else if let Some(track) = self.tracks.first() {
+            let path = track.path.clone();
+            self.play_path(&path);
+        }
+    }
+
+    fn enqueue(&mut self, path: &Path) {
+        if self.current.as_deref() != Some(path) && !self.queue.iter().any(|p| p == path) {
+            self.queue.push(path.to_path_buf());
+            self.status = format!("Ajouté à la file · {} en attente", self.queue.len());
         }
     }
 
     fn next(&mut self) {
-        if !self.tracks.is_empty() {
-            let index = self.current.map_or(0, |i| (i + 1) % self.tracks.len());
-            self.play_index(index);
+        if self.repeat == 2 {
+            if let Some(path) = self.current.clone() {
+                self.play_path(&path);
+                return;
+            }
+        }
+        if self.shuffle && !self.tracks.is_empty() {
+            let candidates: Vec<_> = self.tracks.iter()
+                .filter(|t| self.current.as_ref() != Some(&t.path))
+                .map(|t| t.path.clone()).collect();
+            if let Some(path) = candidates.choose(&mut rand::thread_rng()).cloned() {
+                self.play_path(&path);
+                return;
+            }
+        }
+        if !self.queue.is_empty() {
+            let path = self.queue.remove(0);
+            self.play_path(&path);
+            return;
+        }
+        if let Some(current) = &self.current {
+            if let Some(index) = self.tracks.iter().position(|t| &t.path == current) {
+                if index + 1 < self.tracks.len() {
+                    let path = self.tracks[index + 1].path.clone();
+                    self.play_path(&path);
+                } else if self.repeat == 1 && !self.tracks.is_empty() {
+                    let path = self.tracks[0].path.clone();
+                    self.play_path(&path);
+                } else {
+                    self.sink = None;
+                    self.stream = None;
+                    self.status = "Fin de la lecture".into();
+                }
+            }
         }
     }
 
     fn previous(&mut self) {
-        if !self.tracks.is_empty() {
-            let index = self.current.map_or(0, |i| i.saturating_sub(1));
-            self.play_index(index);
+        let position = self.sink.as_ref().map(|s| s.get_pos()).unwrap_or_default();
+        if position > Duration::from_secs(3) {
+            if let Some(sink) = &self.sink {
+                let _ = sink.try_seek(Duration::ZERO);
+            }
+            return;
+        }
+        if let Some(current) = &self.current {
+            if let Some(index) = self.tracks.iter().position(|t| &t.path == current) {
+                if index > 0 {
+                    let path = self.tracks[index - 1].path.clone();
+                    self.play_path(&path);
+                } else if self.repeat == 1 && !self.tracks.is_empty() {
+                    let path = self.tracks[self.tracks.len() - 1].path.clone();
+                    self.play_path(&path);
+                }
+            }
         }
     }
 
     fn is_playing(&self) -> bool {
         self.sink.as_ref().is_some_and(|sink| !sink.is_paused() && !sink.empty())
+    }
+
+    fn toggle_like(&mut self, path: &Path) {
+        if let Some(index) = self.liked.iter().position(|p| p == path) {
+            self.liked.remove(index);
+        } else {
+            self.liked.push(path.to_path_buf());
+        }
+        self.save();
+    }
+
+    fn is_liked(&self, path: &Path) -> bool {
+        self.liked.iter().any(|p| p == path)
+    }
+
+    fn create_playlist(&mut self) {
+        let name = self.playlist_name.trim().to_owned();
+        if !name.is_empty() && !self.playlists.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+            let tracks = self.selected.iter().cloned().collect();
+            self.playlists.push(Playlist { name, tracks });
+            self.playlist_name.clear();
+            self.status = "Playlist créée".into();
+            self.save();
+        }
+    }
+
+    fn add_selected_to_playlist(&mut self, index: usize) {
+        if let (Some(path), Some(playlist)) = (self.selected.clone(), self.playlists.get_mut(index)) {
+            if !playlist.tracks.contains(&path) {
+                playlist.tracks.push(path);
+                self.status = format!("Ajouté à {}", playlist.name);
+                self.save();
+            }
+        }
+    }
+
+    fn visible_paths(&self) -> Vec<PathBuf> {
+        let query = self.search.to_lowercase();
+        let mut paths: Vec<PathBuf> = match self.view {
+            View::Liked => self.liked.clone(),
+            View::Queue => self.queue.clone(),
+            View::Playlist(index) => self.playlists.get(index).map(|p| p.tracks.clone()).unwrap_or_default(),
+            _ => self.tracks.iter().map(|t| t.path.clone()).collect(),
+        };
+        paths.retain(|p| self.tracks.iter().any(|t| &t.path == p)
+            && self.title_for(p).to_lowercase().contains(&query));
+        paths
     }
 }
 
@@ -162,29 +336,25 @@ fn collect_audio(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn glass_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(PANEL)
-        .stroke(egui::Stroke::new(1.0, BORDER))
-        .corner_radius(egui::CornerRadius::same(18))
-        .inner_margin(egui::Margin::same(14))
+    egui::Frame::new().fill(PANEL).stroke(egui::Stroke::new(1.0, BORDER))
+        .corner_radius(egui::CornerRadius::same(18)).inner_margin(egui::Margin::same(14))
 }
 
 fn soft_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(PANEL_SOFT)
-        .stroke(egui::Stroke::new(1.0, BORDER))
-        .corner_radius(egui::CornerRadius::same(14))
-        .inner_margin(egui::Margin::same(12))
+    egui::Frame::new().fill(PANEL_SOFT).stroke(egui::Stroke::new(1.0, BORDER))
+        .corner_radius(egui::CornerRadius::same(14)).inner_margin(egui::Margin::same(12))
 }
 
 fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(egui::RichText::new(label).color(egui::Color32::from_rgb(9, 20, 17)).strong())
-            .fill(ACCENT)
-            .stroke(egui::Stroke::NONE)
-            .corner_radius(egui::CornerRadius::same(11))
-            .min_size(egui::vec2(0.0, 36.0)),
-    )
+    ui.add(egui::Button::new(egui::RichText::new(label)
+        .color(egui::Color32::from_rgb(9, 20, 17)).strong())
+        .fill(ACCENT).stroke(egui::Stroke::NONE)
+        .corner_radius(egui::CornerRadius::same(11)).min_size(egui::vec2(0.0, 36.0)))
+}
+
+fn time_label(seconds: f32) -> String {
+    let total = seconds.max(0.0) as u64;
+    format!("{}:{:02}", total / 60, total % 60)
 }
 
 impl eframe::App for MrsMusic {
@@ -232,68 +402,60 @@ impl eframe::App for MrsMusic {
                         if primary_button(ui, "＋  Importer").clicked() {
                             if let Some(files) = rfd::FileDialog::new()
                                 .add_filter("Fichiers audio", &["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "aiff"])
-                                .pick_files() {
-                                self.add_files(files);
-                            }
+                                .pick_files() { self.add_files(files); }
                         }
                         if ui.button("Dossier").clicked() {
-                            if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                                self.add_folder(&folder);
-                            }
+                            if let Some(folder) = rfd::FileDialog::new().pick_folder() { self.add_folder(&folder); }
                         }
                     });
                 });
             });
 
         egui::SidePanel::left("navigation")
-            .resizable(true)
-            .default_width(218.0)
-            .width_range(180.0..=280.0)
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 12, top: 8, bottom: 14 }))
+            .resizable(true).default_width(218.0).width_range(180.0..=280.0)
+            .frame(egui::Frame::new().fill(BG)
+                .inner_margin(egui::Margin { left: 16, right: 12, top: 8, bottom: 14 }))
             .show(ctx, |ui| {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new("ESPACE MUSICAL").size(10.0).strong().color(MUTED));
                 ui.add_space(8.0);
-                egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(25, 43, 40))
-                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(53, 105, 85)))
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::symmetric(12, 11))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("◫").size(17.0).color(ACCENT));
-                            ui.label(egui::RichText::new("Bibliothèque").strong().color(egui::Color32::WHITE));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new(self.tracks.len().to_string()).small().color(ACCENT));
-                            });
-                        });
-                    });
+                let nav = [
+                    (View::Home, "⌂", "Accueil"),
+                    (View::Library, "▤", "Bibliothèque"),
+                    (View::Liked, "♥", "Titres likés"),
+                    (View::Queue, "☷", "File d'attente"),
+                ];
+                for (view, icon, label) in nav {
+                    let selected = self.view == view;
+                    if ui.selectable_label(selected, format!("{icon}   {label}")).clicked() {
+                        self.view = view;
+                    }
+                }
                 ui.add_space(18.0);
-                ui.label(egui::RichText::new("COLLECTION").size(10.0).strong().color(MUTED));
-                ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("♫").color(ACCENT));
-                    ui.label("Tous les titres");
+                    ui.label(egui::RichText::new("PLAYLISTS").size(10.0).strong().color(MUTED));
+                    if ui.small_button("+").clicked() {
+                        self.playlist_name = "Nouvelle playlist".into();
+                    }
                 });
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("♡").color(MUTED));
-                    ui.label(egui::RichText::new("Favoris").color(MUTED));
-                });
-                ui.add_space(18.0);
-                ui.label(egui::RichText::new("LECTURE").size(10.0).strong().color(MUTED));
-                ui.add_space(7.0);
-                ui.label(egui::RichText::new("Ta musique, en local.").color(MUTED).small());
+                for (index, playlist) in self.playlists.iter().enumerate() {
+                    if ui.selectable_label(self.view == View::Playlist(index),
+                        format!("♫   {}", playlist.name)).clicked() {
+                        self.view = View::Playlist(index);
+                    }
+                }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.label(egui::RichText::new("MRS MUSIC  ·  0.1").size(10.0).color(MUTED));
+                    ui.label(egui::RichText::new(&self.last_save).size(10.0).color(MUTED));
                     ui.label(egui::RichText::new(&self.status).size(10.0).color(MUTED));
+                    ui.label(egui::RichText::new("MRS MUSIC · LOCAL").size(9.0).color(MUTED));
                 });
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 8, right: 18, top: 8, bottom: 10 }))
+            .frame(egui::Frame::new().fill(BG)
+                .inner_margin(egui::Margin { left: 8, right: 18, top: 8, bottom: 10 }))
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(18, 30, 32))
+                egui::Frame::new().fill(egui::Color32::from_rgb(18, 30, 32))
                     .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 77, 72)))
                     .corner_radius(egui::CornerRadius::same(20))
                     .inner_margin(egui::Margin::same(22))
@@ -302,7 +464,14 @@ impl eframe::App for MrsMusic {
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new("TON UNIVERS AUDIO").size(10.0).strong().color(ACCENT));
                                 ui.add_space(4.0);
-                                ui.heading(egui::RichText::new("Toute ta musique.").size(29.0).strong());
+                                let heading = match self.view {
+                                    View::Home => "Toute ta musique.",
+                                    View::Library => "Bibliothèque",
+                                    View::Liked => "Titres likés",
+                                    View::Queue => "File d'attente",
+                                    View::Playlist(_) => "Ta playlist",
+                                };
+                                ui.heading(egui::RichText::new(heading).size(29.0).strong());
                                 ui.label(egui::RichText::new("Une expérience fluide, sans bruit en arrière-plan.").color(MUTED));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -325,8 +494,7 @@ impl eframe::App for MrsMusic {
                         ui.label(egui::RichText::new("⌕").size(19.0).color(MUTED));
                         ui.add_sized([ui.available_width(), 30.0],
                             egui::TextEdit::singleline(&mut self.search)
-                                .hint_text("Rechercher dans ta bibliothèque…")
-                                .frame(false));
+                                .hint_text("Rechercher titres et fichiers…").frame(false));
                         if !self.search.is_empty() && ui.small_button("Effacer").clicked() {
                             self.search.clear();
                         }
@@ -334,67 +502,96 @@ impl eframe::App for MrsMusic {
                 });
                 ui.add_space(12.0);
 
-                let query = self.search.to_lowercase();
-                let visible: Vec<usize> = self.tracks.iter().enumerate()
-                    .filter(|(_, track)| track.title.to_lowercase().contains(&query))
-                    .map(|(i, _)| i).collect();
+                if !self.playlist_name.is_empty() {
+                    soft_frame().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Nouvelle playlist");
+                            ui.text_edit_singleline(&mut self.playlist_name);
+                            if primary_button(ui, "Créer").clicked() { self.create_playlist(); }
+                            if ui.small_button("Annuler").clicked() { self.playlist_name.clear(); }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
 
+                let visible = self.visible_paths();
                 soft_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("MORCEAUX").size(11.0).strong().color(MUTED));
-                        ui.label(egui::RichText::new(format!("·  {} résultat(s)", visible.len())).size(10.0).color(MUTED));
+                        ui.label(egui::RichText::new(match self.view {
+                            View::Liked => "TES TITRES AIMÉS",
+                            View::Queue => "À SUIVRE",
+                            View::Playlist(_) => "PLAYLIST",
+                            _ => "TA COLLECTION",
+                        }).size(11.0).strong().color(MUTED));
+                        ui.label(egui::RichText::new(format!("·  {} morceau(x)", visible.len())).size(10.0).color(MUTED));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Lecture aléatoire").clicked() && !self.tracks.is_empty() {
-                                let index = (self.tracks.len() / 2).min(self.tracks.len() - 1);
-                                self.play_index(index);
+                            if ui.small_button("＋ Playlist").clicked() {
+                                self.playlist_name = "Nouvelle playlist".into();
+                            }
+                            if ui.small_button("Tout lire").clicked() {
+                                if let Some(path) = visible.first().cloned() {
+                                    self.queue = visible.iter().skip(1).cloned().collect();
+                                    self.play_path(&path);
+                                }
                             }
                         });
                     });
                     ui.add_space(7.0);
                     ui.horizontal(|ui| {
                         ui.add_sized([30.0, 18.0], egui::Label::new(egui::RichText::new("#").size(10.0).color(MUTED)));
-                        ui.add_sized([ui.available_width() * 0.52, 18.0], egui::Label::new(egui::RichText::new("TITRE").size(9.0).strong().color(MUTED)));
-                        ui.label(egui::RichText::new("FICHIER").size(9.0).strong().color(MUTED));
+                        ui.add_sized([ui.available_width() * 0.53, 18.0],
+                            egui::Label::new(egui::RichText::new("TITRE").size(9.0).strong().color(MUTED)));
+                        ui.label(egui::RichText::new("FORMAT").size(9.0).strong().color(MUTED));
                     });
                     ui.separator();
 
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
+                    egui::ScrollArea::vertical().auto_shrink([false, false])
                         .max_height(ui.available_height().max(120.0))
                         .show(ui, |ui| {
-                            for index in visible {
-                                let track = &self.tracks[index];
-                                let active = self.current == Some(index);
-                                let selected = self.selected == Some(index);
-                                let response = ui.allocate_ui_with_layout(
-                                    egui::vec2(ui.available_width(), 43.0),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        let track_number = if active { "♫".to_owned() } else { format!("{:02}", index + 1) };
-                                        ui.add_sized([30.0, 30.0], egui::Label::new(
-                                            egui::RichText::new(track_number)
-                                                .size(11.0).color(if active { ACCENT } else { MUTED })
-                                        ));
-                                        let title_width = ui.available_width() * 0.56;
-                                        let title = ui.add_sized([title_width, 32.0],
-                                            egui::Button::new(egui::RichText::new(&track.title)
-                                                .color(if active { ACCENT } else { egui::Color32::from_rgb(225, 232, 238) }))
-                                                .fill(if selected { egui::Color32::from_rgb(35, 54, 53) } else { egui::Color32::TRANSPARENT })
-                                                .stroke(egui::Stroke::NONE)
-                                                .corner_radius(egui::CornerRadius::same(8))
-                                                .horizontal_align(egui::Align::LEFT));
-                                        ui.label(egui::RichText::new(track.path.extension().and_then(|s| s.to_str()).unwrap_or("AUDIO").to_uppercase())
-                                            .size(9.0).color(MUTED));
-                                        title.clicked()
-                                    },
-                                );
-                                if response.inner {
-                                    self.play_index(index);
-                                }
-                                if response.response.hovered() {
-                                    ui.painter().rect_stroke(response.response.rect, 8.0,
-                                        egui::Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
-                                }
+                            for (row, path) in visible.iter().enumerate() {
+                                let title = self.title_for(path);
+                                let active = self.current.as_ref() == Some(path);
+                                let selected = self.selected.as_ref() == Some(path);
+                                let liked = self.is_liked(path);
+                                ui.horizontal(|ui| {
+                                    ui.add_sized([30.0, 30.0], egui::Label::new(
+                                        egui::RichText::new(if active { "♫".into() } else { format!("{:02}", row + 1) })
+                                            .size(11.0).color(if active { ACCENT } else { MUTED })));
+                                    let title_width = ui.available_width() * 0.55;
+                                    if ui.add_sized([title_width, 32.0],
+                                        egui::Button::new(egui::RichText::new(&title)
+                                            .color(if active { ACCENT } else { egui::Color32::from_rgb(225, 232, 238) }))
+                                            .fill(if selected { egui::Color32::from_rgb(35, 54, 53) } else { egui::Color32::TRANSPARENT })
+                                            .stroke(egui::Stroke::NONE).corner_radius(egui::CornerRadius::same(8))
+                                            .horizontal_align(egui::Align::LEFT)).clicked() {
+                                        self.selected = Some(path.clone());
+                                        self.play_path(path);
+                                    }
+                                    ui.label(egui::RichText::new(path.extension().and_then(|s| s.to_str())
+                                        .unwrap_or("AUDIO").to_uppercase()).size(9.0).color(MUTED));
+                                    if ui.small_button(if liked { "♥" } else { "♡" }).clicked() {
+                                        self.toggle_like(path);
+                                    }
+                                    if ui.small_button("＋").on_hover_text("Ajouter à la file").clicked() {
+                                        self.enqueue(path);
+                                    }
+                                    if !self.playlists.is_empty() {
+                                        ui.menu_button("···", |ui| {
+                                            for index in 0..self.playlists.len() {
+                                                let name = self.playlists[index].name.clone();
+                                                if ui.button(format!("Ajouter à {name}")).clicked() {
+                                                    self.selected = Some(path.clone());
+                                                    self.add_selected_to_playlist(index);
+                                                    ui.close_menu();
+                                                }
+                                            }
+                                            if ui.button("Retirer de la file").clicked() {
+                                                self.queue.retain(|p| p != path);
+                                                ui.close_menu();
+                                            }
+                                        });
+                                    }
+                                });
                             }
                         });
                 });
@@ -403,45 +600,61 @@ impl eframe::App for MrsMusic {
         egui::TopBottomPanel::bottom("now_playing")
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(13, 18, 25))
                 .stroke(egui::Stroke::new(1.0, BORDER))
-                .inner_margin(egui::Margin::symmetric(18, 10)))
+                .inner_margin(egui::Margin::symmetric(18, 9)))
             .show(ctx, |ui| {
+                let current = self.current.clone();
+                let title = current.as_ref().map(|p| self.title_for(p)).unwrap_or_else(|| "Prêt à écouter".into());
                 ui.horizontal(|ui| {
-                    let current = self.current.and_then(|i| self.tracks.get(i));
-                    egui::Frame::new()
-                        .fill(egui::Color32::from_rgb(34, 58, 52))
-                        .corner_radius(egui::CornerRadius::same(9))
-                        .inner_margin(egui::Margin::same(8))
-                        .show(ui, |ui| {
-                            ui.label(egui::RichText::new("♫").size(19.0).color(ACCENT));
-                        });
+                    egui::Frame::new().fill(egui::Color32::from_rgb(34, 58, 52))
+                        .corner_radius(egui::CornerRadius::same(9)).inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| { ui.label(egui::RichText::new("♫").size(19.0).color(ACCENT)); });
                     ui.add_space(3.0);
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(current.map(|t| t.title.as_str()).unwrap_or("Prêt à écouter"))
-                            .strong().color(egui::Color32::from_rgb(235, 240, 244)));
-                        ui.label(egui::RichText::new(current.and_then(|t| t.path.extension())
-                            .and_then(|s| s.to_str()).unwrap_or("MRS MUSIC"))
-                            .size(9.0).color(MUTED));
+                        ui.label(egui::RichText::new(title).strong().color(egui::Color32::from_rgb(235, 240, 244)));
+                        ui.label(egui::RichText::new("MRS MUSIC").size(9.0).color(MUTED));
                     });
-                    ui.add_space(20.0);
-                    if ui.button("⏮").clicked() { self.previous(); }
-                    let playing = self.is_playing();
-                    let play = ui.add(egui::Button::new(egui::RichText::new(if playing { "Ⅱ" } else { "▶" }).size(17.0).color(egui::Color32::from_rgb(8, 20, 16)))
-                        .fill(ACCENT).corner_radius(egui::CornerRadius::same(18)).min_size(egui::vec2(38.0, 38.0)));
-                    if play.clicked() { self.toggle_play(); }
-                    if ui.button("⏭").clicked() { self.next(); }
+                    ui.add_space(10.0);
+                    if ui.small_button("⏮").clicked() { self.previous(); }
+                    if ui.small_button(if self.is_playing() { "Ⅱ" } else { "▶" }).clicked() { self.toggle_play(); }
+                    if ui.small_button("⏭").clicked() { self.next(); }
+                    if ui.small_button(if self.shuffle { "🔀" } else { "⇄" })
+                        .on_hover_text("Lecture aléatoire").clicked() { self.shuffle = !self.shuffle; }
+                    if ui.small_button(match self.repeat { 1 => "🔁", 2 => "🔂", _ => "↻" })
+                        .on_hover_text("Répétition : désactivée / tout / un titre").clicked() {
+                        self.repeat = (self.repeat + 1) % 3;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(egui::RichText::new("VOL").size(9.0).strong().color(MUTED));
-                        if ui.add_sized([100.0, 18.0], egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false)).changed() {
+                        if ui.add_sized([90.0, 18.0], egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false)).changed() {
                             if let Some(sink) = &self.sink { sink.set_volume(self.volume); }
                         }
-                        ui.label(egui::RichText::new("◖))").color(MUTED));
                     });
+                });
+
+                let position = self.sink.as_ref().map(|s| s.get_pos().as_secs_f32()).unwrap_or(0.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(time_label(position)).size(9.0).color(MUTED));
+                    if self.current_duration > 0.0 {
+                        let mut seek = position.min(self.current_duration);
+                        let response = ui.add_sized([ui.available_width() - 45.0, 12.0],
+                            egui::Slider::new(&mut seek, 0.0..=self.current_duration).show_value(false));
+                        if response.drag_stopped() {
+                            if let Some(sink) = &self.sink {
+                                let _ = sink.try_seek(Duration::from_secs_f32(seek));
+                            }
+                        }
+                    } else {
+                        ui.add_sized([ui.available_width() - 45.0, 12.0], egui::ProgressBar::new(0.0));
+                    }
+                    ui.label(egui::RichText::new(time_label(self.current_duration)).size(9.0).color(MUTED));
                 });
             });
 
-        // Idle mode is event-driven; periodic repaint is requested only during playback.
+        if self.sink.as_ref().is_some_and(|sink| sink.empty()) && self.current.is_some() {
+            self.next();
+        }
         if self.is_playing() {
-            ctx.request_repaint_after(Duration::from_millis(900));
+            ctx.request_repaint_after(Duration::from_millis(700));
         }
     }
 }
