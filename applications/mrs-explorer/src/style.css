@@ -75,3 +75,20 @@
 .queue-item>span.queue-done{color:#75c99a}
 .queue-item>span.queue-error{color:#e58b91}
 .queue-item small{white-space:normal;overflow-wrap:anywhere}
+
+
+/* Advanced transfer manager */
+.transfer-item{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:10px 12px}
+.transfer-top{display:flex;align-items:center;gap:9px;min-width:0}
+.transfer-top>span{flex-shrink:0}
+.transfer-top>b{flex-shrink:0}
+.transfer-top>small{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#aab8ca;font-size:10px}
+.transfer-control{flex-shrink:0;padding:4px 8px;border:1px solid #3a4b61;border-radius:5px;background:#1a2635;color:#c1ccda;font-size:9px;cursor:pointer}
+.transfer-control:hover{border-color:var(--accent);color:var(--accent)}
+.transfer-control.cancel{color:#e39aa3;border-color:rgba(220,90,100,.3)}
+.transfer-progress{height:5px;overflow:hidden;border-radius:6px;background:#273344}
+.transfer-progress>div{height:100%;border-radius:6px;background:var(--accent);transition:width .12s linear;box-shadow:0 0 8px var(--accent-soft)}
+.transfer-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#8594a9;font-size:9px;font-variant-numeric:tabular-nums}
+.transfer-current{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#697a90;font-size:8px}
+.transfer-error{color:#e58b91;font-size:9px;overflow-wrap:anywhere}
+.queue-item.transfer-item>span{font-size:9px}
