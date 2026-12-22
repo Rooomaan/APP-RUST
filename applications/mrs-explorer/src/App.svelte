@@ -233,9 +233,13 @@
     const name=source.split(/[\\\\/]/).pop()??source;
     const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\")?"\\":"/")+name;
     let conflictAction:"replace"|"rename"|"skip"="skip";let destinationName:string|undefined;
-    if(await invoke<boolean>("path_exists",{path:target})){
+    const samePath=source.replace(/[\\\\/]+$/,"").toLowerCase()===target.replace(/[\\\\/]+$/,"").toLowerCase();
+    if(samePath&&mode==="move")return;
+    if(samePath||await invoke<boolean>("path_exists",{path:target})){
       const choice=prompt("Un élément nommé « "+name+" » existe déjà.\nR = remplacer (l'ancien ira dans la corbeille)\nN = conserver les deux avec un nouveau nom\nI = ignorer","N")?.trim().toLowerCase();
-      if(choice==="r")conflictAction="replace";else if(choice==="n"){conflictAction="rename";destinationName=prompt("Nom du nouvel élément :",name)?.trim()||undefined;if(!destinationName)return;}else return;
+      if(choice==="r"&&!samePath)conflictAction="replace";
+      else if(choice==="n"||samePath){conflictAction="rename";destinationName=prompt("Nom du nouvel élément :",name)?.trim()||undefined;if(!destinationName)return;}
+      else return;
     }
     enqueueOperation({kind:mode,source,destination,conflictAction,destinationName});
   }
