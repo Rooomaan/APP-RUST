@@ -343,6 +343,114 @@ fn control_transfer(registry: State<'_, TransferRegistry>, id: String, action: S
     Ok(())
 }
 
+#[derive(Default)]
+struct SearchIndex(Arc<Mutex<Vec<IndexedEntry>>>);
+
+#[derive(Clone)]
+struct IndexedEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+    modified: u64,
+    extension: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchResult {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+    modified: u64,
+    extension: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IndexProgress {
+    scanned: u64,
+    roots: usize,
+    current_path: String,
+    errors: u64,
+    phase: String,
+}
+
+#[tauri::command]
+async fn index_directories(app: tauri::AppHandle, index: State<'_, SearchIndex>, roots: Vec<String>, include_hidden: bool) -> Result<u64, String> {
+    if roots.is_empty() { return Err("Sélectionne au moins un lecteur ou dossier à indexer.".into()); }
+    let index_store = index.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut indexed = Vec::new();
+        let mut scanned = 0u64;
+        let mut errors = 0u64;
+        let root_count = roots.len();
+        for root in roots {
+            let root_path = PathBuf::from(&root).canonicalize().map_err(|e| format!("Racine inaccessible ({root}) : {e}"))?;
+            if !root_path.is_dir() { continue; }
+            for item in walkdir::WalkDir::new(&root_path).follow_links(false).max_open(32).into_iter().filter_entry(|entry| {
+                if entry.depth() == 0 { return true; }
+                let name = entry.file_name().to_string_lossy();
+                if !include_hidden && name.starts_with('.') { return false; }
+                if entry.file_type().is_dir() && matches!(name.to_lowercase().as_str(), "$recycle.bin" | "system volume information" | "winsxs" | "node_modules" | ".git") { return false; }
+                true
+            }) {
+                match item {
+                    Ok(entry) => {
+                        if entry.depth() == 0 { continue; }
+                        let path = entry.path();
+                        let metadata = match entry.metadata() { Ok(m) => m, Err(_) => { errors += 1; continue; } };
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                        let modified = metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                        indexed.push(IndexedEntry { name, path: path.to_string_lossy().to_string(), is_dir: metadata.is_dir(), size: if metadata.is_file() { metadata.len() } else { 0 }, modified, extension });
+                        scanned += 1;
+                        if scanned % 250 == 0 {
+                            let _ = app.emit("mrs-index-progress", IndexProgress { scanned, roots: root_count, current_path: path.to_string_lossy().to_string(), errors, phase: "indexing".into() });
+                        }
+                    }
+                    Err(_) => errors += 1,
+                }
+            }
+        }
+        indexed.sort_by(|a,b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+        let count = indexed.len() as u64;
+        *index_store.lock().map_err(|_| "Index indisponible.")? = indexed;
+        let _ = app.emit("mrs-index-progress", IndexProgress { scanned, roots: root_count, current_path: String::new(), errors, phase: "completed".into() });
+        Ok(count)
+    }).await.map_err(|e| format!("Indexation interrompue : {e}"))?
+}
+
+#[tauri::command]
+fn search_index(index: State<'_, SearchIndex>, query: String, extension: String, kind: String, min_size: Option<u64>, max_size: Option<u64>, limit: Option<usize>) -> Result<Vec<SearchResult>, String> {
+    let query = query.trim().to_lowercase();
+    let extension = extension.trim().trim_start_matches('.').to_lowercase();
+    if query.is_empty() && extension.is_empty() { return Ok(Vec::new()); }
+    let terms: Vec<&str> = query.split_whitespace().collect();
+    let max_results = limit.unwrap_or(500).clamp(1, 2000);
+    let entries = index.0.lock().map_err(|_| "Index indisponible.")?;
+    let mut matches: Vec<&IndexedEntry> = entries.iter().filter(|item| {
+        if kind == "files" && item.is_dir { return false; }
+        if kind == "folders" && !item.is_dir { return false; }
+        if !extension.is_empty() && (item.is_dir || item.extension != extension) { return false; }
+        if let Some(min) = min_size { if !item.is_dir && item.size < min { return false; } }
+        if let Some(max) = max_size { if !item.is_dir && item.size > max { return false; } }
+        let name = item.name.to_lowercase();
+        let path = item.path.to_lowercase();
+        terms.iter().all(|term| name.contains(term) || path.contains(term))
+    }).collect();
+    matches.sort_by_key(|item| {
+        let name = item.name.to_lowercase();
+        let exact = !query.is_empty() && name == query;
+        let prefix = !query.is_empty() && name.starts_with(&query);
+        (!exact, !prefix, name.len())
+    });
+    Ok(matches.into_iter().take(max_results).map(|item| SearchResult {
+        name: item.name.clone(), path: item.path.clone(), is_dir: item.is_dir, size: item.size, modified: item.modified, extension: item.extension.clone()
+    }).collect())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecycleEntry {
@@ -386,9 +494,10 @@ fn delete_path(path: String) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(TransferRegistry::default())
+         .manage(TransferRegistry::default())
+        .manage(SearchIndex::default())
         .invoke_handler(tauri::generate_handler![
-            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer, list_recycle_bin, restore_recycle_item, path_exists
+            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer, list_recycle_bin, restore_recycle_item, path_exists, index_directories, search_index
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au démarrage de MRS Explorer");
