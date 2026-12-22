@@ -859,7 +859,7 @@
             <button class="col-size" onclick={()=>toggleSort("size")}>TAILLE <span>{sortBy==="size"?(ascending?"↑":"↓"):"↕"}</span></button>
             <button class="col-date" onclick={()=>toggleSort("modified")}>MODIFICATION <span>{sortBy==="modified"?(ascending?"↑":"↓"):"↕"}</span></button>
           </div>
-          <div class="file-scroll" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
+          <div class="file-scroll" role="region" aria-label="Zone de dépôt des fichiers" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
             {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Dossier vide"}</b><span>{filter?"Modifie ton filtre pour afficher des éléments.":"Aucun élément dans cet emplacement."}</span></div>{/if}
             {#each visibleEntries as entry (entry.path)}
               <button class={["file-row", { selected: selectedPaths.has(entry.path) }]} draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)}  data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>openExtensionContextMenu(e,entry)}>
@@ -870,7 +870,7 @@
           </div>
         </section>
       {:else}
-        <section class="grid-view" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
+        <section class="grid-view" role="region" aria-label="Zone de dépôt en grille" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
             <button class={["grid-card", { selected: selectedPaths.has(entry.path) }]} draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)}  data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>openExtensionContextMenu(e,entry)}>
@@ -891,7 +891,7 @@
         </div>
         <div class="secondary-address"><input aria-label="Chemin du panneau secondaire" bind:value={secondaryAddress} onkeydown={(e)=>e.key==="Enter"&&navigateSecondary(secondaryAddress)} spellcheck="false"/><button onclick={()=>navigateSecondary(secondaryAddress)}>Ouvrir</button></div>
         <div class="secondary-current">{folderName(secondaryPath)}</div>
-        <div class="secondary-list" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,secondaryPath)}>
+        <div class="secondary-list" role="region" aria-label="Zone de dépôt du panneau secondaire" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,secondaryPath)}>
           {#if secondaryBusy}<div class="secondary-empty">Lecture du dossier…</div>
           {:else if visibleSecondaryEntries.length===0}<div class="secondary-empty">Aucun élément</div>
           {:else}
@@ -928,11 +928,11 @@
               </div>
             {/if}
             <div class="inspector-divider"></div>
-            <div class="detail-group"><label>EMPLACEMENT</label><p>{selectedEntry.path}</p></div>
-            <div class="detail-group"><label>TYPE</label><p>{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</p></div>
-            <div class="detail-group"><label>TAILLE</label><p>{formatSize(selectedEntry.size)}</p></div>
-            <div class="detail-group"><label>MODIFICATION</label><p>{formatDate(selectedEntry.modified)}</p></div>
-            <div class="detail-group"><label>ATTRIBUT</label><p>{selectedEntry.isHidden?"Masqué":"Standard"}</p></div>
+            <div class="detail-group"><span class="detail-label">EMPLACEMENT</span><p>{selectedEntry.path}</p></div>
+            <div class="detail-group"><span class="detail-label">TYPE</span><p>{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</p></div>
+            <div class="detail-group"><span class="detail-label">TAILLE</span><p>{formatSize(selectedEntry.size)}</p></div>
+            <div class="detail-group"><span class="detail-label">MODIFICATION</span><p>{formatDate(selectedEntry.modified)}</p></div>
+            <div class="detail-group"><span class="detail-label">ATTRIBUT</span><p>{selectedEntry.isHidden?"Masqué":"Standard"}</p></div>
             {#if selectedEntry.isDir}<button class="open-folder-button" onclick={()=>navigate(selectedEntry.path)}>Ouvrir le dossier <span>→</span></button>{/if}
             <button class="copy-path-button" onclick={()=>navigator.clipboard?.writeText(selectedEntry.path)}>Copier le chemin</button>
           </div>
@@ -945,7 +945,7 @@
   </div>
 
   {#if shortcutsOpen}
-    <div class="settings-backdrop" onclick={()=>shortcutsOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer les raccourcis" onclick={()=>shortcutsOpen=false}></button>
     <section class="settings-panel shortcut-panel">
       <div class="settings-title"><div><div class="eyebrow">PRODUCTIVITÉ</div><h2>Raccourcis clavier</h2></div><button class="subtle-button" onclick={()=>shortcutsOpen=false}>×</button></div>
       <div class="shortcut-list">
@@ -967,7 +967,7 @@
     </section>
   {/if}
   {#if globalSearchOpen}
-    <div class="settings-backdrop" onclick={()=>globalSearchOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer la recherche" onclick={()=>globalSearchOpen=false}></button>
     <section class="settings-panel global-search-panel">
       <div class="settings-title"><div><div class="eyebrow">MRS SEARCH ENGINE</div><h2>Recherche globale</h2></div><button class="subtle-button" onclick={()=>globalSearchOpen=false}>×</button></div>
       <div class="search-index-block">
@@ -995,7 +995,7 @@
     </section>
   {/if}
   {#if historyOpen}
-    <div class="settings-backdrop" onclick={()=>historyOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer l’historique" onclick={()=>historyOpen=false}></button>
     <section class="settings-panel history-panel">
       <div class="settings-title"><div><div class="eyebrow">ACTIVITÉ LOCALE</div><h2>Historique des opérations</h2></div><button class="subtle-button" onclick={()=>historyOpen=false}>×</button></div>
       {#if operationHistory.length===0}<div class="inspector-empty"><b>Aucune opération enregistrée</b><span>Les opérations terminées apparaîtront ici.</span></div>{:else}
@@ -1007,7 +1007,7 @@
     </section>
   {/if}
   {#if recycleOpen}
-    <div class="settings-backdrop" onclick={()=>recycleOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer la corbeille" onclick={()=>recycleOpen=false}></button>
     <section class="settings-panel history-panel">
       <div class="settings-title"><div><div class="eyebrow">ÉLÉMENTS SUPPRIMÉS</div><h2>Corbeille Windows</h2></div><button class="subtle-button" onclick={()=>recycleOpen=false}>×</button></div>
       {#if recycleEntries.length===0}<div class="inspector-empty"><b>Corbeille vide</b><span>Aucun élément disponible pour la restauration.</span></div>{:else}
@@ -1019,7 +1019,7 @@
     </section>
   {/if}
   {#if contextMenu}
-    <div class="context-dismiss" onclick={()=>contextMenu=null} oncontextmenu={(e)=>{e.preventDefault();contextMenu=null;}}></div>
+    <button type="button" class="context-dismiss" aria-label="Fermer le menu contextuel" onclick={()=>contextMenu=null} oncontextmenu={(e)=>{e.preventDefault();contextMenu=null;}}></button>
     <div class="extension-context-menu" style:left={contextMenu.x+"px"} style:top={contextMenu.y+"px"}>
       <div class="extension-context-heading">COMMANDES MRS</div>
       {#each extensionPacks.filter(p=>p.enabled) as pack}
@@ -1031,7 +1031,7 @@
     </div>
   {/if}
   {#if profilesOpen}
-    <div class="settings-backdrop" onclick={()=>profilesOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer les profils" onclick={()=>profilesOpen=false}></button>
     <section class="settings-panel profiles-panel">
       <div class="settings-title"><div><div class="eyebrow">MRS WORKSPACES</div><h2>Profils de travail</h2></div><button class="subtle-button" onclick={()=>profilesOpen=false}>×</button></div>
       <div class="profile-active-line"><span>PROFIL ACTIF</span><b>{workspaceProfiles.find(p=>p.id===activeProfileId)?.name||"Personnalisé"}</b></div>
@@ -1044,7 +1044,7 @@
         {/each}
       </div>
       <div class="settings-section">
-        <label>CRÉER UN PROFIL DEPUIS L’ESPACE ACTUEL</label>
+        <div class="settings-label">CRÉER UN PROFIL DEPUIS L’ESPACE ACTUEL</div>
         <input class="extension-input" maxlength="48" placeholder="Nom du profil" bind:value={profileNameDraft}/>
         <input class="extension-input" maxlength="140" placeholder="Description (facultative)" bind:value={profileDescriptionDraft}/>
         <button class="search-primary" disabled={!profileNameDraft.trim()||workspaceProfiles.length>=45} onclick={createWorkspaceProfile}>＋ Enregistrer l’espace actuel comme profil</button>
@@ -1061,7 +1061,7 @@
     </section>
   {/if}
   {#if extensionsOpen}
-    <div class="settings-backdrop" onclick={()=>extensionsOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer les extensions" onclick={()=>extensionsOpen=false}></button>
     <section class="settings-panel extensions-panel">
       <div class="settings-title"><div><div class="eyebrow">MRS EXTENSION HUB</div><h2>Extensions & commandes</h2></div><button class="subtle-button" onclick={()=>extensionsOpen=false}>×</button></div>
       <div class="extension-intro">Active uniquement les outils dont tu as besoin. Les extensions actuelles sont déclaratives : elles utilisent les actions sécurisées de MRS Explorer et n’exécutent pas de code arbitraire.</div>
@@ -1077,19 +1077,19 @@
         {/each}
       </div>
       <div class="settings-section">
-        <label>CRÉER UNE COMMANDE PERSONNALISÉE</label>
+        <div class="settings-label">CRÉER UNE COMMANDE PERSONNALISÉE</div>
         <input class="extension-input" placeholder="Nom du groupe (facultatif)" bind:value={extensionName}/>
         <input class="extension-input" placeholder="Nom de la commande" bind:value={extensionCommandName}/>
-        <label class="extension-field-label">ACTION À AJOUTER À LA CHAÎNE</label>
+        <div class="extension-field-label">ACTION À AJOUTER À LA CHAÎNE</div>
         <select class="extension-input" bind:value={extensionAction}>
           <option value="copy-path">Copier le chemin sélectionné</option><option value="open-parent">Ouvrir le dossier parent</option><option value="search-current">Ouvrir la recherche globale</option><option value="toggle-hidden">Afficher / masquer les éléments cachés</option><option value="toggle-inspector">Afficher / masquer l’inspecteur</option><option value="toggle-split">Basculer le double panneau</option><option value="refresh">Actualiser le dossier</option>
         </select>
         <button class="extension-run" onclick={addExtensionStep}>＋ Ajouter cette étape à la chaîne</button>
         {#if extensionSteps.length}<div class="extension-steps">{#each extensionSteps as step,i}<div><span>{i+1}. {step}</span><button class="extension-remove" onclick={()=>removeExtensionStep(i)}>×</button></div>{/each}</div>{/if}
-        <label class="extension-field-label">CONDITION D’EXÉCUTION</label>
+        <div class="extension-field-label">CONDITION D’EXÉCUTION</div>
         <select class="extension-input" bind:value={extensionCondition}><option value="any">Tous les éléments</option><option value="file">Fichiers uniquement</option><option value="folder">Dossiers uniquement</option></select>
         <input class="extension-input" placeholder="Extension ciblée (ex. rs, pdf) · facultatif" bind:value={extensionFilter}/>
-        <label class="extension-field-label">RACCOURCI (ex. Ctrl+Alt+K)</label>
+        <div class="extension-field-label">RACCOURCI (ex. Ctrl+Alt+K)</div>
         <input class="extension-input" placeholder="Ctrl+Alt+K" bind:value={extensionShortcut}/>
         <button class="search-primary" onclick={addExtensionCommand}>＋ Créer la commande</button>
       </div>
@@ -1097,15 +1097,15 @@
     </section>
   {/if}
   {#if settingsOpen}
-    <div class="settings-backdrop" onclick={()=>settingsOpen=false}></div>
+    <button type="button" class="settings-backdrop" aria-label="Fermer les paramètres" onclick={()=>settingsOpen=false}></button>
     <section class="settings-panel">
       <div class="settings-title"><div><div class="eyebrow">ESPACE DE TRAVAIL</div><h2>Personnalisation</h2></div><button class="subtle-button" onclick={()=>settingsOpen=false}>×</button></div>
-      <div class="settings-section"><label>PRÉRÉGLAGES DE DISPOSITION</label><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.description}</span></button>{/each}</div></div>
-      <div class="settings-section"><label>DISPOSITIONS PERSONNALISÉES</label><button class="setting-row" onclick={savePreset}><span>Enregistrer la disposition actuelle</span><span class="toggle toggle-on">＋ AJOUTER</span></button>{#each customPresets as preset}<button class="setting-row" onclick={()=>applyPreset(preset.id)}><span>{preset.name}</span><span class="toggle">CHARGER</span></button>{/each}</div>
-      <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span  class={["toggle", { toggle-on: treeOpen }]}>{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span  class={["toggle", { toggle-on: detailsOpen }]}>{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={toggleSplitPane}><span>Double panneau</span><span  class={["toggle", { toggle-on: splitOpen }]}>{splitOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
-      <div class="settings-section"><label>TRANSFERTS SIMULTANÉS</label><div class="segmented">{#each [1,2,3,4] as n}<button  onclick={()=>maxConcurrentTransfers=n} class={{ active: maxConcurrentTransfers===n }}>{n}</button>{/each}</div><div class="settings-note">Nombre maximal d’opérations exécutées en parallèle.</div></div>
-      <div class="settings-section"><label>DENSITÉ</label><div class="segmented">{#each ["comfortable","compact","dense"] as d}<button  onclick={()=>density=d as Density} class={{ active: density===d }}>{d==="comfortable"?"Aérée":d==="compact"?"Compacte":"Dense"}</button>{/each}</div></div>
-      <div class="settings-section"><label>COULEUR D'ACCENT</label><div class="accent-options">{#each ["blue","violet","green","amber"] as color}<button  class={["accent", { chosen: accent===color, blue: color==="blue", violet: color==="violet", green: color==="green", amber: color==="amber" }]}     onclick={()=>accent=color} aria-label={color}></button>{/each}</div></div>
+      <div class="settings-section"><div class="settings-label">PRÉRÉGLAGES DE DISPOSITION</div><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.description}</span></button>{/each}</div></div>
+      <div class="settings-section"><div class="settings-label">DISPOSITIONS PERSONNALISÉES</div><button class="setting-row" onclick={savePreset}><span>Enregistrer la disposition actuelle</span><span class="toggle toggle-on">＋ AJOUTER</span></button>{#each customPresets as preset}<button class="setting-row" onclick={()=>applyPreset(preset.id)}><span>{preset.name}</span><span class="toggle">CHARGER</span></button>{/each}</div>
+      <div class="settings-section"><div class="settings-label">PANNEAUX</div><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span  class={["toggle", { toggle-on: treeOpen }]}>{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span  class={["toggle", { toggle-on: detailsOpen }]}>{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={toggleSplitPane}><span>Double panneau</span><span  class={["toggle", { toggle-on: splitOpen }]}>{splitOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
+      <div class="settings-section"><div class="settings-label">TRANSFERTS SIMULTANÉS</div><div class="segmented">{#each [1,2,3,4] as n}<button  onclick={()=>maxConcurrentTransfers=n} class={{ active: maxConcurrentTransfers===n }}>{n}</button>{/each}</div><div class="settings-note">Nombre maximal d’opérations exécutées en parallèle.</div></div>
+      <div class="settings-section"><div class="settings-label">DENSITÉ</div><div class="segmented">{#each ["comfortable","compact","dense"] as d}<button  onclick={()=>density=d as Density} class={{ active: density===d }}>{d==="comfortable"?"Aérée":d==="compact"?"Compacte":"Dense"}</button>{/each}</div></div>
+      <div class="settings-section"><div class="settings-label">COULEUR D'ACCENT</div><div class="accent-options">{#each ["blue","violet","green","amber"] as color}<button  class={["accent", { chosen: accent===color, blue: color==="blue", violet: color==="violet", green: color==="green", amber: color==="amber" }]}     onclick={()=>accent=color} aria-label={color}></button>{/each}</div></div>
       <div class="settings-note">Les préférences sont enregistrées automatiquement sur cet ordinateur.</div>
     </section>
   {/if}
