@@ -91,7 +91,11 @@ impl MrsMusic {
         }).ok();
         if let Some(controls) = media_controls.as_mut() {
             let tx = media_tx.clone();
-            let _ = controls.attach(move |event| { let _ = tx.send(event); });
+            let repaint = cc.egui_ctx.clone();
+            let _ = controls.attach(move |event| {
+                let _ = tx.send(event);
+                repaint.request_repaint();
+            });
         }
         let save_path = dirs::data_dir().map(|p| p.join("MRS").join("Music").join("library.json"));
         let saved = save_path.as_ref().and_then(|p| fs::read_to_string(p).ok())
@@ -667,13 +671,15 @@ impl eframe::App for MrsMusic {
                             _ => "TA COLLECTION",
                         }).size(11.0).strong().color(MUTED));
                         ui.label(egui::RichText::new(format!("·  {} morceau(x)", visible.len())).size(10.0).color(MUTED));
-                        egui::ComboBox::from_id_source("sort_mode")
-                            .selected_text(match self.sort_mode { 1 => "Artiste", 2 => "Album", 3 => "Nom de fichier", 4 => "Chemin", _ => "Titre" })
-                            .show_ui(ui, |ui| {
-                                for (value, label) in [(0, "Titre"), (1, "Artiste"), (2, "Album"), (3, "Nom de fichier"), (4, "Chemin")] {
-                                    ui.selectable_value(&mut self.sort_mode, value, label);
-                                }
-                            });
+                        if self.view != View::Queue {
+                            egui::ComboBox::from_id_salt("sort_mode")
+                                .selected_text(match self.sort_mode { 1 => "Artiste", 2 => "Album", 3 => "Nom de fichier", 4 => "Chemin", _ => "Titre" })
+                                .show_ui(ui, |ui| {
+                                    for (value, label) in [(0, "Titre"), (1, "Artiste"), (2, "Album"), (3, "Nom de fichier"), (4, "Chemin")] {
+                                        ui.selectable_value(&mut self.sort_mode, value, label);
+                                    }
+                                });
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("＋ Playlist").clicked() {
                                 self.playlist_name = "Nouvelle playlist".into();
