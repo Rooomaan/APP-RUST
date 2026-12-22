@@ -28,7 +28,7 @@ fn validate_name(name: &str) -> Result<String, String> {
     if value.is_empty() || value == "." || value == ".." {
         return Err("Nom de fichier invalide.".into());
     }
-    if value.contains(['/', '\\', ':', '\0']) {
+    if value.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0')) {
         return Err("Le nom ne doit pas contenir de séparateur ni de caractère réservé.".into());
     }
     Ok(value.to_string())
@@ -136,8 +136,14 @@ fn copy_path(source: String, destination_dir: String) -> Result<String, String> 
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() { return Err(format!("La destination existe déjà : {}", destination.display())); }
-    if source.is_dir() { copy_directory(&source, &destination)?; }
-    else { fs::copy(&source, &destination).map_err(|e| format!("Copie impossible : {e}"))?; }
+    if source.is_dir() {
+        if let Err(error) = copy_directory(&source, &destination) {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(error);
+        }
+    } else {
+        fs::copy(&source, &destination).map_err(|e| format!("Copie impossible : {e}"))?;
+    }
     Ok(destination.to_string_lossy().to_string())
 }
 
