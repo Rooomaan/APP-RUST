@@ -456,6 +456,106 @@ fn rename_path(path: String, new_name: String) -> Result<String, String> {
     Ok(destination.to_string_lossy().to_string())
 }
 
+fn staging_path(parent: &Path) -> Result<PathBuf, String> {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    for _ in 0..1000 {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".mrs-staging-{}-{id}", std::process::id()));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+    Err("Impossible de réserver un nom temporaire sûr.".into())
+}
+
+fn files_match(left: &Path, right: &Path) -> Result<bool, String> {
+    let left_meta = fs::symlink_metadata(left).map_err(|e| e.to_string())?;
+    let right_meta = fs::symlink_metadata(right).map_err(|e| e.to_string())?;
+    if left_meta.file_type().is_symlink() || right_meta.file_type().is_symlink() {
+        return Ok(false);
+    }
+    if left_meta.is_file() != right_meta.is_file()
+        || left_meta.is_dir() != right_meta.is_dir()
+    {
+        return Ok(false);
+    }
+    if left_meta.is_file() {
+        if left_meta.len() != right_meta.len() {
+            return Ok(false);
+        }
+        let mut a = fs::File::open(left).map_err(|e| e.to_string())?;
+        let mut b = fs::File::open(right).map_err(|e| e.to_string())?;
+        let mut ab = [0u8; 64 * 1024];
+        let mut bb = [0u8; 64 * 1024];
+        loop {
+            let ac = a.read(&mut ab).map_err(|e| e.to_string())?;
+            let bc = b.read(&mut bb).map_err(|e| e.to_string())?;
+            if ac != bc || ab[..ac] != bb[..bc] {
+                return Ok(false);
+            }
+            if ac == 0 {
+                return Ok(true);
+            }
+        }
+    }
+    let mut a_names = fs::read_dir(left)
+        .map_err(|e| e.to_string())?
+        .map(|entry| entry.map(|e| e.file_name()).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut b_names = fs::read_dir(right)
+        .map_err(|e| e.to_string())?
+        .map(|entry| entry.map(|e| e.file_name()).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    a_names.sort();
+    b_names.sort();
+    if a_names != b_names {
+        return Ok(false);
+    }
+    for name in a_names {
+        if !files_match(&left.join(&name), &right.join(&name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn cleanup_staging(path: &Path) {
+    if path.is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn publish_staged(staged: &Path, destination: &Path, replace: bool) -> Result<(), String> {
+    let mut backup = None;
+    if destination.exists() {
+        if !replace {
+            return Err(format!("La destination existe déjà : {}", destination.display()));
+        }
+        let parent = destination.parent().ok_or("Destination sans dossier parent.")?;
+        let backup_path = staging_path(parent)?;
+        fs::rename(destination, &backup_path)
+            .map_err(|e| format!("Impossible de préserver l'ancien élément : {e}"))?;
+        backup = Some(backup_path);
+    }
+    if let Err(error) = fs::rename(staged, destination) {
+        if let Some(backup_path) = backup.as_ref() {
+            let _ = fs::rename(backup_path, destination);
+        }
+        return Err(format!("Publication du transfert impossible : {error}"));
+    }
+    if let Some(backup_path) = backup {
+        if let Err(error) = trash::delete(&backup_path) {
+            return Err(format!(
+                "Nouvel élément installé, mais l'ancien élément est préservé ici : {} ({error})",
+                backup_path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn copy_path(source: String, destination_dir: String) -> Result<String, String> {
     let source = PathBuf::from(source)
@@ -468,20 +568,26 @@ fn copy_path(source: String, destination_dir: String) -> Result<String, String> 
         return Err("La destination n'est pas un dossier.".into());
     }
     if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
-        return Err(
-            "Impossible de copier un dossier dans lui-même ou dans l'un de ses sous-dossiers."
-                .into(),
-        );
+        return Err("Impossible de copier un dossier dans lui-même ou dans l'un de ses sous-dossiers.".into());
     }
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() {
-        return Err(format!(
-            "La destination existe déjà : {}",
-            destination.display()
-        ));
+        return Err(format!("La destination existe déjà : {}", destination.display()));
     }
-    copy_entry(&source, &destination)?;
+    let staged = staging_path(&destination_dir)?;
+    if let Err(error) = copy_entry(&source, &staged) {
+        cleanup_staging(&staged);
+        return Err(error);
+    }
+    if !files_match(&source, &staged)? {
+        cleanup_staging(&staged);
+        return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+    }
+    if let Err(error) = publish_staged(&staged, &destination, false) {
+        cleanup_staging(&staged);
+        return Err(error);
+    }
     Ok(destination.to_string_lossy().to_string())
 }
 
@@ -497,33 +603,33 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
         return Err("La destination n'est pas un dossier.".into());
     }
     if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
-        return Err(
-            "Impossible de déplacer un dossier dans lui-même ou dans l'un de ses sous-dossiers."
-                .into(),
-        );
+        return Err("Impossible de déplacer un dossier dans lui-même ou dans l'un de ses sous-dossiers.".into());
     }
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() {
-        return Err(format!(
-            "La destination existe déjà : {}",
-            destination.display()
-        ));
+        return Err(format!("La destination existe déjà : {}", destination.display()));
     }
-    if let Err(rename_error) = fs::rename(&source, &destination) {
-        copy_entry(&source, &destination).map_err(|copy_error| {
-            format!("Déplacement impossible ({rename_error}). Copie de secours impossible : {copy_error}")
-        })?;
-        if let Err(trash_error) = trash::delete(&source) {
-            if destination.is_dir() {
-                let _ = fs::remove_dir_all(&destination);
-            } else {
-                let _ = fs::remove_file(&destination);
-            }
-            return Err(format!(
-                "Copie effectuée mais mise à la corbeille de la source impossible : {trash_error}"
-            ));
-        }
+    if fs::rename(&source, &destination).is_ok() {
+        return Ok(destination.to_string_lossy().to_string());
+    }
+    let staged = staging_path(&destination_dir)?;
+    if let Err(error) = copy_entry(&source, &staged) {
+        cleanup_staging(&staged);
+        return Err(error);
+    }
+    if !files_match(&source, &staged)? {
+        cleanup_staging(&staged);
+        return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+    }
+    if let Err(error) = publish_staged(&staged, &destination, false) {
+        cleanup_staging(&staged);
+        return Err(error);
+    }
+    if let Err(error) = trash::delete(&source) {
+        return Err(format!(
+            "Copie vérifiée effectuée, source conservée à son emplacement d'origine : {error}"
+        ));
     }
     Ok(destination.to_string_lossy().to_string())
 }
