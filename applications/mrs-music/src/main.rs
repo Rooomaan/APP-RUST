@@ -370,8 +370,9 @@ impl eframe::App for MrsMusic {
                                     egui::vec2(ui.available_width(), 43.0),
                                     egui::Layout::left_to_right(egui::Align::Center),
                                     |ui| {
+                                        let track_number = if active { "♫".to_owned() } else { format!("{:02}", index + 1) };
                                         ui.add_sized([30.0, 30.0], egui::Label::new(
-                                            egui::RichText::new(if active { "♫" } else { format!("{:02}", index + 1) })
+                                            egui::RichText::new(track_number)
                                                 .size(11.0).color(if active { ACCENT } else { MUTED })
                                         ));
                                         let title_width = ui.available_width() * 0.56;
