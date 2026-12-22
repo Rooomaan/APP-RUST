@@ -399,7 +399,7 @@
   function createWorkspaceProfile(){
     const name=profileNameDraft.trim();
     if(!name){error="Donne un nom au profil.";return;}
-    if(workspaceProfiles.length>=45){error="Limite de 40 profils personnalisés atteinte.";return;}
+    if(workspaceProfiles.length>=44){error="Limite de 40 profils personnalisés atteinte.";return;}
     if(workspaceProfiles.some(p=>p.name.trim().toLowerCase()===name.toLowerCase())){error="Un profil porte déjà ce nom.";return;}
     const profile:WorkspaceProfile={id:"profile-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:name.slice(0,48),description:profileDescriptionDraft.trim().slice(0,140)||"Profil personnalisé.",builtIn:false,snapshot:captureProfileSnapshot()};
     workspaceProfiles=[...workspaceProfiles,profile];activeProfileId=profile.id;profileNameDraft="";profileDescriptionDraft="";error="";
@@ -418,6 +418,7 @@
   }
   function deleteWorkspaceProfile(id:string){
     const profile=workspaceProfiles.find(p=>p.id===id);if(!profile||profile.builtIn)return;
+    if(!window.confirm("Supprimer le profil « "+profile.name+" » ? Cette action ne peut pas être annulée."))return;
     workspaceProfiles=workspaceProfiles.filter(p=>p.id!==id);
     if(activeProfileId===id){const fallback=workspaceProfiles.find(p=>p.id==="development")??builtInProfiles[0];void applyWorkspaceProfile(fallback);}
   }
@@ -432,7 +433,7 @@
       if(file.size>1024*1024)throw new Error("Fichier trop volumineux (limite 1 Mo).");
       const data=JSON.parse(await file.text());
       if(!data||data.format!=="mrs-explorer-profiles"||data.version!==1||!Array.isArray(data.profiles)||data.profiles.length>40)throw new Error("Format de profils invalide.");
-      if(workspaceProfiles.length+data.profiles.length>45)throw new Error("Il ne reste pas assez de place pour importer ces profils.");
+      if(workspaceProfiles.length+data.profiles.length>44)throw new Error("Il ne reste pas assez de place pour importer ces profils.");
       const imported:WorkspaceProfile[]=data.profiles.map((raw:any)=>{
         if(!raw||typeof raw!=="object")throw new Error("Entrée de profil invalide.");
         const p=raw.snapshot;
