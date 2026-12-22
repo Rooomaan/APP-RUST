@@ -50,13 +50,14 @@ fn check_transfer(control: &TransferControl) -> Result<(), String> {
     Ok(())
 }
 
-fn total_bytes(path: &Path) -> Result<u64, String> {
+fn total_bytes(path: &Path, control: &TransferControl) -> Result<u64, String> {
+    check_transfer(control)?;
     let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if metadata.file_type().is_symlink() { return Err(format!("Lien symbolique non pris en charge : {}", path.display())); }
     if metadata.is_file() { return Ok(metadata.len()); }
     let mut total = 0u64;
     for item in fs::read_dir(path).map_err(|e| e.to_string())? {
-        total = total.saturating_add(total_bytes(&item.map_err(|e| e.to_string())?.path())?);
+        total = total.saturating_add(total_bytes(&item.map_err(|e| e.to_string())?.path(), control)?);
     }
     Ok(total)
 }
@@ -277,7 +278,9 @@ async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegist
     let id_for_task = id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let total = total_bytes(&source)?;
+        emit_transfer(&app_handle, &id_for_task, "scanning", &source.to_string_lossy(), 0, 0, started);
+        let total = total_bytes(&source, &control)?;
+        check_transfer(&control)?;
         emit_transfer(&app_handle, &id_for_task, "running", &source.to_string_lossy(), 0, total, started);
         if mode == "move" {
             if fs::rename(&source, &destination).is_ok() {
