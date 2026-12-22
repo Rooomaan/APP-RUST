@@ -1,0 +1,14 @@
+{
+  "id": "visual",
+  "name": "Visual",
+  "description": "Panneaux larges et densité confortable.",
+  "version": 1,
+  "layout": {
+    "sidebar": { "visible": true, "width": 225, "position": "left" },
+    "tree": { "visible": true, "width": 300, "position": "right", "multiExpand": true, "indent": 18, "density": "comfortable" },
+    "content": { "visible": true, "position": "center" },
+    "details": { "visible": true, "width": 300, "position": "right-tab" }
+  },
+  "behavior": { "showHidden": false, "doubleClickToOpen": true, "restoreSession": true },
+  "appearance": { "theme": "dark", "accent": "neutral", "animations": true }
+}
