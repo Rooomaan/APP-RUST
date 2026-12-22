@@ -1,0 +1,71 @@
+name: Build MRS Browser (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows installers
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install frontend dependencies
+        working-directory: applications/mrs-browser
+        run: npm install
+
+      - name: Generate Windows application icons
+        working-directory: applications/mrs-browser
+        shell: bash
+        run: |
+          python -m pip install Pillow
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          image = Image.new("RGBA", (512, 512), (17, 19, 24, 255))
+          draw = ImageDraw.Draw(image)
+          draw.rounded_rectangle((62, 62, 450, 450), radius=92, fill=(232, 237, 245, 255))
+          draw.rounded_rectangle((104, 132, 408, 382), radius=42, fill=(25, 30, 40, 255))
+          draw.rounded_rectangle((132, 160, 380, 354), radius=25, fill=(81, 117, 169, 255))
+          draw.ellipse((145, 177, 161, 193), fill=(240, 110, 110, 255))
+          draw.ellipse((172, 177, 188, 193), fill=(240, 194, 100, 255))
+          draw.ellipse((199, 177, 215, 193), fill=(117, 187, 143, 255))
+          image.save("icon-source.png")
+          PY
+          npx tauri icon icon-source.png --output src-tauri/icons
+          test -s src-tauri/icons/icon.ico
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v0.5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: applications/mrs-browser
+          tagName: mrs-browser-v__VERSION__
+          releaseName: "MRS Browser v__VERSION__"
+          releaseBody: |
+            MRS Browser pour Windows.
+
+            Navigateur léger basé sur le runtime WebView2 de Windows.
+            Installeurs NSIS (.exe) et MSI.
+          releaseDraft: false
+          prerelease: false
+          args: --bundles nsis,msi
