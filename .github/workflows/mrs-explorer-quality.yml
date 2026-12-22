@@ -7,10 +7,15 @@ on:
     paths:
       - "applications/mrs-explorer/**"
       - ".github/workflows/mrs-explorer-quality.yml"
+      - ".gitattributes"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: mrs-explorer-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   quality-and-package:
