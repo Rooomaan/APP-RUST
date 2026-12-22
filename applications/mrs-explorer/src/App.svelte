@@ -271,26 +271,6 @@
   $effect(()=>{
     localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,view,density,accent,showHidden,favorites,customPresets}));
   });
-  function onKeydown(e:KeyboardEvent){
-    const target=e.target;
-    const typing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement;
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());}
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="r"){e.preventDefault();refresh();}
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="t"){e.preventDefault();openTab();}
-    if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==="p"){e.preventDefault();toggleSplitPane();}
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="w"){e.preventDefault();closeTab(activeTab);}
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();document.getElementById("search-input")?.focus();}
-    if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();}
-    if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();}
-    if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();}
-    if(e.key==="Escape"){filter="";settingsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();}
-    if(e.key==="/"&&!typing){e.preventDefault();document.getElementById("search-input")?.focus();}
-    if(!typing&&e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);}
-    if(!typing&&e.key==="ArrowUp"){e.preventDefault();moveSelection(-1,e.shiftKey);}
-    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"){e.preventDefault();selectAll();}
-    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="c"){e.preventDefault();copySelectedPaths();}
-    if(e.key==="Enter"&&!typing&&selectedEntry?.isDir)navigate(selectedEntry.path);
-  }
   function fileType(name:string){
     const ext=name.split(".").pop()?.toLowerCase()||"";
     const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};
