@@ -91,7 +91,7 @@ jobs:
           }
           Stop-Process -Id $process.Id -Force
       - name: Upload Windows installer
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: MRS-Explorer-Windows-Installer
           path: applications/mrs-explorer/src-tauri/target/release/bundle/nsis/*.exe
