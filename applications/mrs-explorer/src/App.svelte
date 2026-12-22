@@ -741,9 +741,10 @@
     <div class="addressbar">
       <span class="address-icon">⌂</span>
       <input id="address-input" value={addressEditing?addressDraft:currentPath} onfocus={()=>{addressEditing=true;addressDraft=currentPath;}} oninput={(e)=>addressDraft=e.currentTarget.value} onkeydown={(e)=>{if(e.key==="Enter")navigate(addressDraft);if(e.key==="Escape"){addressEditing=false;}}} aria-label="Adresse du dossier" spellcheck="false"/>
+      <button class="address-favorite" class:active={isFavorite()} onclick={()=>toggleFavorite()} title={isFavorite()?"Retirer des favoris":"Ajouter aux favoris"} aria-label={isFavorite()?"Retirer des favoris":"Ajouter aux favoris"}>{isFavorite()?"★":"☆"}</button>
       <span class="address-hint">CTRL L</span>
     </div>
-    <label class="searchbox"><span>⌕</span><input id="search-input" bind:value={filter} placeholder="Filtrer ce dossier…" /><kbd>/</kbd></label>
+    <label class="searchbox"><span>⌕</span><input id="search-input" bind:value={filter} placeholder="Filtrer ce dossier…" aria-label="Filtrer les éléments du dossier"/>{#if filter}<button class="search-clear" type="button" aria-label="Effacer le filtre" onclick={()=>filter=""}>×</button>{/if}<kbd>/</kbd></label>
   </div>
 
   <div class="main-layout">
