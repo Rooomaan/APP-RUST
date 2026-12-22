@@ -789,7 +789,7 @@
             <button onclick={()=>drives[0]&&navigate(drives[0])}>Ce PC</button>
             {#each crumbs as crumb,i}
               <span class="crumb-sep">/</span>
-              <button  onclick={()=>navigate(crumbs.slice(0,i+1).join(currentPath.includes("\\")?"\\":"/")+(currentPath.includes("\\")?"\\":"/"))} class={{ crumb-current: i===crumbs.length-1 }}>{crumb}</button>
+              <button  onclick={()=>navigate(crumbs.slice(0,i+1).join(currentPath.includes("\\")?"\\":"/")+(currentPath.includes("\\")?"\\":"/"))} class={{ "crumb-current": i===crumbs.length-1 }}>{crumb}</button>
             {/each}
           </div>
         </div>
@@ -809,8 +809,8 @@
               <div class="more-actions-menu" role="menu">
                 <button role="menuitem" onclick={()=>{historyOpen=true;moreActionsOpen=false;}}>◷ <span>Historique des opérations</span></button>
                 <button role="menuitem" onclick={()=>{openRecycleBin();moreActionsOpen=false;}}>♲ <span>Ouvrir la corbeille</span></button>
-                <button role="menuitem"  onclick={()=>{toggleFavorite();moreActionsOpen=false;}} class={{ menu-active: isFavorite() }}>{isFavorite()?"★":"☆"} <span>{isFavorite()?"Retirer des favoris":"Ajouter aux favoris"}</span></button>
-                <button role="menuitem"  onclick={()=>{showHidden=!showHidden;refresh();moreActionsOpen=false;}} class={{ menu-active: showHidden }}>◉ <span>{showHidden?"Masquer les fichiers cachés":"Afficher les fichiers cachés"}</span><kbd>Alt+H</kbd></button>
+                <button role="menuitem"  onclick={()=>{toggleFavorite();moreActionsOpen=false;}} class={{ "menu-active": isFavorite() }}>{isFavorite()?"★":"☆"} <span>{isFavorite()?"Retirer des favoris":"Ajouter aux favoris"}</span></button>
+                <button role="menuitem"  onclick={()=>{showHidden=!showHidden;refresh();moreActionsOpen=false;}} class={{ "menu-active": showHidden }}>◉ <span>{showHidden?"Masquer les fichiers cachés":"Afficher les fichiers cachés"}</span><kbd>Alt+H</kbd></button>
                 {#if splitOpen&&selectedEntry?.isDir}<button role="menuitem" onclick={()=>{navigateSecondary(selectedEntry.path);moreActionsOpen=false;}}>→ <span>Ouvrir dans le panneau 2</span></button>{/if}
               </div>
             {/if}
@@ -833,7 +833,7 @@
           {#if queueOpen}<div class="queue-items">
             {#each operationQueue as op (op.id)}
               <div class="queue-item transfer-item">
-                <div class="transfer-top"><span   class={{ queue-error: op.status==="error", queue-done: op.status==="done" }}>{op.status==="waiting"?"EN ATTENTE":op.status==="running"?(op.paused?"EN PAUSE":"EN COURS"):op.status==="done"?"TERMINÉ":"ERREUR"}</span><b>{op.kind==="mkdir"?"Créer dossier":op.kind==="rename"?"Renommer":op.kind==="copy"?"Copier":op.kind==="move"?"Déplacer":"Corbeille"}</b><small>{op.name??op.source.split(/[\\\\/]/).pop()}</small>
+                <div class="transfer-top"><span   class={{ "queue-error": op.status==="error", "queue-done": op.status==="done" }}>{op.status==="waiting"?"EN ATTENTE":op.status==="running"?(op.paused?"EN PAUSE":"EN COURS"):op.status==="done"?"TERMINÉ":"ERREUR"}</span><b>{op.kind==="mkdir"?"Créer dossier":op.kind==="rename"?"Renommer":op.kind==="copy"?"Copier":op.kind==="move"?"Déplacer":"Corbeille"}</b><small>{op.name??op.source.split(/[\\\\/]/).pop()}</small>
                   {#if op.kind==="copy"||op.kind==="move"}
                     {#if op.status==="running"}<button class="transfer-control" onclick={()=>controlTransfer(op.id,op.paused?"resume":"pause")}>{op.paused?"Reprendre":"Pause"}</button><button class="transfer-control cancel" onclick={()=>controlTransfer(op.id,"cancel")}>Annuler</button>{/if}
                   {/if}
