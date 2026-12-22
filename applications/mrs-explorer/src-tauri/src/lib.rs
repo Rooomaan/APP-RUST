@@ -1,8 +1,92 @@
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
+    time::Instant,
 };
+use tauri::{Emitter, Manager, State};
+
+#[derive(Default)]
+struct TransferRegistry(Mutex<HashMap<String, Arc<TransferControl>>>);
+
+struct TransferControl {
+    cancelled: AtomicBool,
+    paused: AtomicBool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferProgress {
+    id: String,
+    phase: String,
+    current_file: String,
+    transferred: u64,
+    total: u64,
+    bytes_per_second: u64,
+    percent: f64,
+    elapsed_ms: u64,
+}
+
+fn emit_transfer(app: &tauri::AppHandle, id: &str, phase: &str, current: &str, transferred: u64, total: u64, started: Instant) {
+    let elapsed = started.elapsed();
+    let seconds = elapsed.as_secs_f64().max(0.001);
+    let _ = app.emit("mrs-transfer-progress", TransferProgress {
+        id: id.to_string(), phase: phase.to_string(), current_file: current.to_string(),
+        transferred, total, bytes_per_second: (transferred as f64 / seconds) as u64,
+        percent: if total == 0 { if phase == "completed" { 100.0 } else { 0.0 } } else { (transferred as f64 / total as f64 * 100.0).clamp(0.0, 100.0) },
+        elapsed_ms: elapsed.as_millis() as u64,
+    });
+}
+
+fn check_transfer(control: &TransferControl) -> Result<(), String> {
+    while control.paused.load(Ordering::Relaxed) {
+        if control.cancelled.load(Ordering::Relaxed) { return Err("Transfert annulé.".into()); }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    if control.cancelled.load(Ordering::Relaxed) { return Err("Transfert annulé.".into()); }
+    Ok(())
+}
+
+fn total_bytes(path: &Path) -> Result<u64, String> {
+    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() { return Err(format!("Lien symbolique non pris en charge : {}", path.display())); }
+    if metadata.is_file() { return Ok(metadata.len()); }
+    let mut total = 0u64;
+    for item in fs::read_dir(path).map_err(|e| e.to_string())? {
+        total = total.saturating_add(total_bytes(&item.map_err(|e| e.to_string())?.path())?);
+    }
+    Ok(total)
+}
+
+fn copy_with_progress(source: &Path, destination: &Path, control: &TransferControl, app: &tauri::AppHandle, id: &str, total: u64, transferred: &mut u64, started: Instant) -> Result<(), String> {
+    check_transfer(control)?;
+    let metadata = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() { return Err(format!("Lien symbolique non pris en charge : {}", source.display())); }
+    if metadata.is_dir() {
+        fs::create_dir(destination).map_err(|e| format!("Création impossible : {e}"))?;
+        for item in fs::read_dir(source).map_err(|e| e.to_string())? {
+            let item = item.map_err(|e| e.to_string())?;
+            copy_with_progress(&item.path(), &destination.join(item.file_name()), control, app, id, total, transferred, started)?;
+        }
+    } else {
+        let mut input = fs::File::open(source).map_err(|e| e.to_string())?;
+        let mut output = fs::File::create(destination).map_err(|e| e.to_string())?;
+        let mut buffer = vec![0u8; 1024 * 1024];
+        loop {
+            check_transfer(control)?;
+            let count = input.read(&mut buffer).map_err(|e| e.to_string())?;
+            if count == 0 { break; }
+            output.write_all(&buffer[..count]).map_err(|e| e.to_string())?;
+            *transferred = transferred.saturating_add(count as u64);
+            emit_transfer(app, id, if control.paused.load(Ordering::Relaxed) { "paused" } else { "running" }, &source.to_string_lossy(), *transferred, total, started);
+        }
+        output.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +261,63 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
 }
 
 #[tauri::command]
+async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegistry>, id: String, source: String, destination_dir: String, mode: String) -> Result<String, String> {
+    let source = PathBuf::from(source).canonicalize().map_err(|e| e.to_string())?;
+    let destination_dir = PathBuf::from(destination_dir).canonicalize().map_err(|e| e.to_string())?;
+    if !destination_dir.is_dir() { return Err("La destination n'est pas un dossier.".into()); }
+    if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
+        return Err("Destination située dans le dossier source.".into());
+    }
+    let name = source.file_name().ok_or("Source invalide.")?;
+    let destination = destination_dir.join(name);
+    if destination.exists() { return Err(format!("La destination existe déjà : {}", destination.display())); }
+    let control = Arc::new(TransferControl { cancelled: AtomicBool::new(false), paused: AtomicBool::new(false) });
+    registry.0.lock().map_err(|_| "Registre de transferts indisponible.")?.insert(id.clone(), control.clone());
+    let app_handle = app.clone();
+    let id_for_task = id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let total = total_bytes(&source)?;
+        emit_transfer(&app_handle, &id_for_task, "running", &source.to_string_lossy(), 0, total, started);
+        if mode == "move" {
+            if fs::rename(&source, &destination).is_ok() {
+                emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
+                return Ok(destination.to_string_lossy().to_string());
+            }
+        }
+        let mut transferred = 0u64;
+        if let Err(error) = copy_with_progress(&source, &destination, &control, &app_handle, &id_for_task, total, &mut transferred, started) {
+            if destination.is_dir() { let _ = fs::remove_dir_all(&destination); } else { let _ = fs::remove_file(&destination); }
+            emit_transfer(&app_handle, &id_for_task, if control.cancelled.load(Ordering::Relaxed) { "cancelled" } else { "error" }, "", transferred, total, started);
+            return Err(error);
+        }
+        if mode == "move" {
+            if let Err(error) = trash::delete(&source) {
+                if destination.is_dir() { let _ = fs::remove_dir_all(&destination); } else { let _ = fs::remove_file(&destination); }
+                return Err(format!("Copie terminée, mais source non supprimée : {error}"));
+            }
+        }
+        emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
+        Ok(destination.to_string_lossy().to_string())
+    }).await.map_err(|e| format!("Tâche de transfert interrompue : {e}"))?;
+    if let Ok(mut map) = registry.0.lock() { map.remove(&id); }
+    result
+}
+
+#[tauri::command]
+fn control_transfer(registry: State<'_, TransferRegistry>, id: String, action: String) -> Result<(), String> {
+    let map = registry.0.lock().map_err(|_| "Registre de transferts indisponible.")?;
+    let control = map.get(&id).ok_or("Transfert introuvable ou déjà terminé.")?;
+    match action.as_str() {
+        "pause" => control.paused.store(true, Ordering::Relaxed),
+        "resume" => control.paused.store(false, Ordering::Relaxed),
+        "cancel" => { control.cancelled.store(true, Ordering::Relaxed); control.paused.store(false, Ordering::Relaxed); },
+        _ => return Err("Action de transfert inconnue.".into()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn delete_path(path: String) -> Result<(), String> {
     let target = PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
     if target.parent().is_none() { return Err("La racine d'un lecteur ne peut pas être supprimée.".into()); }
@@ -185,8 +326,9 @@ fn delete_path(path: String) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(TransferRegistry::default())
         .invoke_handler(tauri::generate_handler![
-            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path
+            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au démarrage de MRS Explorer");
