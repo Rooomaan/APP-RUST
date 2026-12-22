@@ -294,6 +294,11 @@ async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegist
             emit_transfer(&app_handle, &id_for_task, if control.cancelled.load(Ordering::Relaxed) { "cancelled" } else { "error" }, "", transferred, total, started);
             return Err(error);
         }
+        if let Err(error) = check_transfer(&control) {
+            if destination.is_dir() { let _ = fs::remove_dir_all(&destination); } else { let _ = fs::remove_file(&destination); }
+            emit_transfer(&app_handle, &id_for_task, "cancelled", "", transferred, total, started);
+            return Err(error);
+        }
         if mode == "move" {
             if let Err(error) = trash::delete(&source) {
                 if destination.is_dir() { let _ = fs::remove_dir_all(&destination); } else { let _ = fs::remove_file(&destination); }
