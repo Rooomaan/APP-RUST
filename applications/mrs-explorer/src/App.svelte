@@ -381,7 +381,8 @@
     treeWidth=Math.max(180,Math.min(420,p.treeWidth));detailsWidth=Math.max(190,Math.min(420,p.detailsWidth));secondaryWidth=Math.max(260,Math.min(720,p.secondaryWidth));
     maxConcurrentTransfers=Math.max(1,Math.min(4,p.maxConcurrentTransfers));sortBy=p.sortBy;ascending=p.ascending;
     favorites=[...p.favorites];
-    extensionPacks=[...builtInExtensions(),...p.extensionPacks.map(x=>({...x,builtIn:false}))];
+    const profileCommands=profile.builtIn?extensionPacks.filter(x=>!x.builtIn):p.extensionPacks.map(x=>({...x,builtIn:false}));
+    extensionPacks=[...builtInExtensions(),...profileCommands];
     profilesOpen=false;settingsOpen=false;
     if(p.path)await navigate(p.path);
     else await refresh();
@@ -398,38 +399,44 @@
   function createWorkspaceProfile(){
     const name=profileNameDraft.trim();
     if(!name){error="Donne un nom au profil.";return;}
-    if(workspaceProfiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){error="Un profil porte déjà ce nom.";return;}
-    const profile:WorkspaceProfile={id:"profile-"+Date.now(),name:name.slice(0,48),description:profileDescriptionDraft.trim().slice(0,140)||"Profil personnalisé.",builtIn:false,snapshot:captureProfileSnapshot()};
-    workspaceProfiles=[...workspaceProfiles,profile];activeProfileId=profile.id;profileNameDraft="";profileDescriptionDraft="";
+    if(workspaceProfiles.length>=45){error="Limite de 40 profils personnalisés atteinte.";return;}
+    if(workspaceProfiles.some(p=>p.name.trim().toLowerCase()===name.toLowerCase())){error="Un profil porte déjà ce nom.";return;}
+    const profile:WorkspaceProfile={id:"profile-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:name.slice(0,48),description:profileDescriptionDraft.trim().slice(0,140)||"Profil personnalisé.",builtIn:false,snapshot:captureProfileSnapshot()};
+    workspaceProfiles=[...workspaceProfiles,profile];activeProfileId=profile.id;profileNameDraft="";profileDescriptionDraft="";error="";
   }
   function updateActiveProfile(){
     const profile=workspaceProfiles.find(p=>p.id===activeProfileId);
     if(!profile||profile.builtIn){error="Crée une copie personnalisée pour modifier ce profil.";return;}
-    workspaceProfiles=workspaceProfiles.map(p=>p.id===profile.id?{...p,snapshot:captureProfileSnapshot()}:p);
+    workspaceProfiles=workspaceProfiles.map(p=>p.id===profile.id?{...p,snapshot:captureProfileSnapshot()}:p);error="Profil mis à jour.";
   }
   function duplicateWorkspaceProfile(profile:WorkspaceProfile){
-    const copy:WorkspaceProfile={...profile,id:"profile-"+Date.now(),name:(profile.name+" (copie)").slice(0,48),builtIn:false,shortcut:undefined,snapshot:{...profile.snapshot,favorites:[...profile.snapshot.favorites],extensionPacks:profile.snapshot.extensionPacks.map(p=>({...p,commands:p.commands.map(c=>({...c}))}))}};
-    workspaceProfiles=[...workspaceProfiles,copy];activeProfileId=copy.id;
+    if(workspaceProfiles.length>=45){error="Limite de 40 profils personnalisés atteinte.";return;}
+    const base=(profile.name+" (copie)").slice(0,48);let name=base,n=2;
+    while(workspaceProfiles.some(p=>p.name.toLowerCase()===name.toLowerCase()))name=(base.slice(0,Math.max(1,45-String(n).length))+" "+n++);
+    const copy:WorkspaceProfile={...profile,id:"profile-"+Date.now()+"-"+Math.random().toString(36).slice(2),name,builtIn:false,shortcut:undefined,snapshot:{...profile.snapshot,favorites:[...profile.snapshot.favorites],extensionPacks:profile.snapshot.extensionPacks.map(p=>({...p,commands:p.commands.map(c=>({...c,steps:c.steps?[...c.steps]:undefined}))}))}};
+    workspaceProfiles=[...workspaceProfiles,copy];activeProfileId=copy.id;error="";
   }
   function deleteWorkspaceProfile(id:string){
     const profile=workspaceProfiles.find(p=>p.id===id);if(!profile||profile.builtIn)return;
     workspaceProfiles=workspaceProfiles.filter(p=>p.id!==id);
-    if(activeProfileId===id)activeProfileId="development";
+    if(activeProfileId===id){const fallback=workspaceProfiles.find(p=>p.id==="development")??builtInProfiles[0];void applyWorkspaceProfile(fallback);}
   }
   function exportWorkspaceProfiles(){
     const payload={format:"mrs-explorer-profiles",version:1,profiles:workspaceProfiles.filter(p=>!p.builtIn)};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
-    const a=document.createElement("a");a.href=url;a.download="mrs-explorer-profiles.json";a.click();URL.revokeObjectURL(url);
+    const a=document.createElement("a");a.href=url;a.download="mrs-explorer-profiles.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function importWorkspaceProfiles(event:Event){
     const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;
     try{
       if(file.size>1024*1024)throw new Error("Fichier trop volumineux (limite 1 Mo).");
       const data=JSON.parse(await file.text());
-      if(data.format!=="mrs-explorer-profiles"||!Array.isArray(data.profiles)||data.profiles.length>40)throw new Error("Format de profils invalide.");
+      if(!data||data.format!=="mrs-explorer-profiles"||data.version!==1||!Array.isArray(data.profiles)||data.profiles.length>40)throw new Error("Format de profils invalide.");
+      if(workspaceProfiles.length+data.profiles.length>45)throw new Error("Il ne reste pas assez de place pour importer ces profils.");
       const imported:WorkspaceProfile[]=data.profiles.map((raw:any)=>{
+        if(!raw||typeof raw!=="object")throw new Error("Entrée de profil invalide.");
         const p=raw.snapshot;
-        if(!raw.name||typeof raw.name!=="string"||!p||!["list","grid"].includes(p.view)||!["comfortable","compact","dense"].includes(p.density)||!["blue","violet","green","amber"].includes(p.accent)||!Array.isArray(p.favorites)||!Array.isArray(p.extensionPacks))throw new Error("Un profil contient des paramètres invalides.");
+        if(!raw.name||typeof raw.name!=="string"||!p||typeof p!=="object"||!["list","grid"].includes(p.view)||!["comfortable","compact","dense"].includes(p.density)||!["blue","violet","green","amber"].includes(p.accent)||!Array.isArray(p.favorites)||!Array.isArray(p.extensionPacks))throw new Error("Un profil contient des paramètres invalides.");
         const validPacks:ExtensionPack[]=p.extensionPacks.map((pack:any)=>{
           if(!pack.name||!Array.isArray(pack.commands)||pack.commands.length>100)throw new Error("Groupe d’extensions invalide.");
           const commands=pack.commands.map((c:any)=>{
