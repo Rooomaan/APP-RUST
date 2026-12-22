@@ -131,6 +131,10 @@
     if(e.key==="Escape"){filter="";settingsOpen=false;}
   }
   init();
+
+
+  function fileType(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR",7z:"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};return types[ext]||((ext.toUpperCase()||"Fichier")+" · Fichier");}
+    function fileGlyph(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";if(["png","jpg","jpeg","webp","svg"].includes(ext))return "▧";if(["mp4","mkv","mov"].includes(ext))return "▷";if(["mp3","wav","flac"].includes(ext))return "♫";if(["zip","rar","7z"].includes(ext))return "▤";if(["rs","py","js","ts","json","toml"].includes(ext))return "⌘";if(["exe","msi"].includes(ext))return "◈";return "▤";}
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
@@ -322,8 +326,3 @@
     {/if}
   </div>
 {/snippet}
-
-<script lang="ts">
-  function fileType(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR",7z:"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};return types[ext]||((ext.toUpperCase()||"Fichier")+" · Fichier");}
-  function fileGlyph(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";if(["png","jpg","jpeg","webp","svg"].includes(ext))return "▧";if(["mp4","mkv","mov"].includes(ext))return "▷";if(["mp3","wav","flac"].includes(ext))return "♫";if(["zip","rar","7z"].includes(ext))return "▤";if(["rs","py","js","ts","json","toml"].includes(ext))return "⌘";if(["exe","msi"].includes(ext))return "◈";return "▤";}
-</script>
