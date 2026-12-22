@@ -1,5 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { onMount } from "svelte";
 
   type Entry = { name:string; path:string; isDir:boolean; isHidden:boolean; size:number|null; modified:number|null };
   type Directory = { path:string; parent:string|null; entries:Entry[] };
@@ -7,7 +9,8 @@
   type Tab = { id:number; path:string; title:string };
   type Density = "comfortable"|"compact"|"dense";
   type OperationKind = "copy"|"move"|"rename"|"mkdir"|"delete";
-  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string};
+  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean};
+  type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
   let entries = $state<Entry[]>([]);
@@ -64,6 +67,7 @@
   let clipboardItems = $state<string[]>([]);
   let clipboardMode = $state<"copy"|"move">("copy");
   let nextOperationId = 1;
+  let transferUnlisten:(()=>void)|undefined;
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -175,8 +179,7 @@
         try{
           if(next.kind==="mkdir")await invoke("create_directory",{parent:next.destination,name:next.name});
           else if(next.kind==="rename")await invoke("rename_path",{path:next.source,newName:next.name});
-          else if(next.kind==="copy")await invoke("copy_path",{source:next.source,destinationDir:next.destination});
-          else if(next.kind==="move")await invoke("move_path",{source:next.source,destinationDir:next.destination});
+          else if(next.kind==="copy"||next.kind==="move")await invoke("transfer_path",{id:String(next.id),source:next.source,destinationDir:next.destination,mode:next.kind});
           else await invoke("delete_path",{path:next.source});
           operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done" as const,message:"Terminé"}:op);
         }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
@@ -207,6 +210,12 @@
     if(!confirm("Mettre à la corbeille : "+label+" ?"))return;
     for(const source of paths)enqueueOperation({kind:"delete",source});
   }
+  async function controlTransfer(id:number,action:"pause"|"resume"|"cancel"){
+    try{await invoke("control_transfer",{id:String(id),action});operationQueue=operationQueue.map(op=>op.id===id?{...op,paused:action==="pause"?true:action==="resume"?false:op.paused}:op);}
+    catch(e){error=String(e);}
+  }
+  function formatRate(value:number){return value<1024?value+" o/s":value<1048576?(value/1024).toFixed(1)+" Ko/s":(value/1048576).toFixed(1)+" Mo/s";}
+  function formatDuration(ms:number){const sec=Math.max(0,Math.ceil(ms/1000));return sec<60?sec+" s":Math.floor(sec/60)+" min "+(sec%60)+" s";}
   function clearFinishedOperations(){operationQueue=operationQueue.filter(op=>op.status==="waiting"||op.status==="running");}
   function moveSelection(delta:number,extend=false){
     if(!visibleEntries.length)return;
@@ -344,6 +353,15 @@
   $effect(()=>{
     localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets}));
   });
+  onMount(()=>{
+    let disposed=false;
+    listen<TransferProgress>("mrs-transfer-progress",event=>{
+      const p=event.payload;const id=Number(p.id);
+      operationQueue=operationQueue.map(op=>op.id===id?{...op,progress:p.percent,transferred:p.transferred,total:p.total,speed:p.bytesPerSecond,currentFile:p.currentFile,elapsedMs:p.elapsedMs,paused:p.phase==="paused"}:op);
+    }).then(unlisten=>{if(disposed)unlisten();else transferUnlisten=unlisten;});
+    void init();
+    return ()=>{disposed=true;transferUnlisten?.();};
+  });
   function fileType(name:string){
     const ext=name.split(".").pop()?.toLowerCase()||"";
     const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};
@@ -477,7 +495,19 @@
           <div class="queue-heading"><div><b>FILE D’OPÉRATIONS</b><span>{operationQueue.filter(op=>op.status==="waiting"||op.status==="running").length} en attente · {operationQueue.filter(op=>op.status==="done").length} terminée(s)</span></div><div><button onclick={()=>queueOpen=!queueOpen}>{queueOpen?"Réduire":"Afficher"}</button><button onclick={clearFinishedOperations}>Nettoyer</button></div></div>
           {#if queueOpen}<div class="queue-items">
             {#each operationQueue as op (op.id)}
-              <div class="queue-item"><span class:queue-error={op.status==="error"} class:queue-done={op.status==="done"}>{op.status==="waiting"?"EN ATTENTE":op.status==="running"?"EN COURS":op.status==="done"?"TERMINÉ":"ERREUR"}</span><b>{op.kind==="mkdir"?"Créer dossier":op.kind==="rename"?"Renommer":op.kind==="copy"?"Copier":op.kind==="move"?"Déplacer":"Corbeille"}</b><small>{op.name??op.source.split(/[\\\\/]/).pop()} {op.status==="error"?"— "+op.message:""}</small></div>
+              <div class="queue-item transfer-item">
+                <div class="transfer-top"><span class:queue-error={op.status==="error"} class:queue-done={op.status==="done"}>{op.status==="waiting"?"EN ATTENTE":op.status==="running"?(op.paused?"EN PAUSE":"EN COURS"):op.status==="done"?"TERMINÉ":"ERREUR"}</span><b>{op.kind==="mkdir"?"Créer dossier":op.kind==="rename"?"Renommer":op.kind==="copy"?"Copier":op.kind==="move"?"Déplacer":"Corbeille"}</b><small>{op.name??op.source.split(/[\\\\/]/).pop()}</small>
+                  {#if op.kind==="copy"||op.kind==="move"}
+                    {#if op.status==="running"}<button class="transfer-control" onclick={()=>controlTransfer(op.id,op.paused?"resume":"pause")}>{op.paused?"Reprendre":"Pause"}</button><button class="transfer-control cancel" onclick={()=>controlTransfer(op.id,"cancel")}>Annuler</button>{/if}
+                  {/if}
+                </div>
+                {#if op.kind==="copy"||op.kind==="move"}
+                  <div class="transfer-progress"><div style:width={(op.progress??0)+"%"}></div></div>
+                  <div class="transfer-meta"><span>{op.transferred!==undefined?formatSize(op.transferred):"Préparation"} / {op.total!==undefined?formatSize(op.total):"—"} · {(op.progress??0).toFixed(1)}%</span><span>{op.speed?formatRate(op.speed):""}{op.speed&&op.total&&op.transferred!==undefined?" · reste "+formatDuration(((op.total-op.transferred)/op.speed)*1000):""}</span></div>
+                  {#if op.currentFile}<small class="transfer-current" title={op.currentFile}>{op.currentFile}</small>{/if}
+                {/if}
+                {#if op.status==="error"}<small class="transfer-error">{op.message}</small>{/if}
+              </div>
             {/each}
           </div>{/if}
         </section>
