@@ -89,6 +89,83 @@ fn copy_with_progress(source: &Path, destination: &Path, control: &TransferContr
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewResult {
+    kind: String,
+    mime: String,
+    content: String,
+    size: u64,
+    truncated: bool,
+    message: String,
+}
+
+#[tauri::command]
+fn preview_file(path: String) -> Result<PreviewResult, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use std::io::Read;
+
+    const MAX_TEXT_BYTES: u64 = 1024 * 1024;
+    const MAX_MEDIA_BYTES: u64 = 24 * 1024 * 1024;
+
+    let target = PathBuf::from(path).canonicalize().map_err(|e| format!("Fichier inaccessible : {e}"))?;
+    let metadata = fs::metadata(&target).map_err(|e| e.to_string())?;
+    if !metadata.is_file() { return Err("L’aperçu est réservé aux fichiers.".into()); }
+    let size = metadata.len();
+    let ext = target.extension().map(|value| value.to_string_lossy().to_lowercase()).unwrap_or_default();
+
+    let (kind, mime) = match ext.as_str() {
+        "png" => ("image", "image/png"),
+        "jpg" | "jpeg" => ("image", "image/jpeg"),
+        "gif" => ("image", "image/gif"),
+        "webp" => ("image", "image/webp"),
+        "bmp" => ("image", "image/bmp"),
+        "ico" => ("image", "image/x-icon"),
+        "pdf" => ("pdf", "application/pdf"),
+        "mp4" | "m4v" => ("video", "video/mp4"),
+        "webm" => ("video", "video/webm"),
+        "mov" => ("video", "video/quicktime"),
+        "mp3" => ("audio", "audio/mpeg"),
+        "wav" => ("audio", "audio/wav"),
+        "ogg" => ("audio", "audio/ogg"),
+        "flac" => ("audio", "audio/flac"),
+        "m4a" => ("audio", "audio/mp4"),
+        "aac" => ("audio", "audio/aac"),
+        "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "jsonc" | "yaml" | "yml" |
+        "xml" | "html" | "css" | "js" | "jsx" | "ts" | "tsx" | "py" | "java" | "c" |
+        "h" | "cpp" | "hpp" | "cs" | "go" | "py" | "php" | "rb" | "sh" | "bat" |
+        "ps1" | "sql" | "log" | "ini" | "cfg" | "conf" | "env" | "gitignore" |
+        "dockerfile" | "makefile" | "csv" | "tsv" | "svg" | "svelte" | "vue" |
+        "rsx" | "kt" | "swift" | "dart" | "lua" | "r" | "ipynb" => ("text", "text/plain; charset=utf-8"),
+        _ => ("unsupported", "application/octet-stream"),
+    };
+
+    if kind == "unsupported" {
+        return Ok(PreviewResult { kind: kind.into(), mime: mime.into(), content: String::new(), size, truncated: false, message: "Aucun aperçu intégré pour ce format. Les propriétés du fichier restent disponibles.".into() });
+    }
+
+    if kind == "text" {
+        let read_len = size.min(MAX_TEXT_BYTES) as usize;
+        let mut file = fs::File::open(&target).map_err(|e| e.to_string())?;
+        let mut bytes = vec![0u8; read_len];
+        file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        let mut content = String::from_utf8_lossy(&bytes).into_owned();
+        if content.contains('\0') {
+            return Ok(PreviewResult { kind: "unsupported".into(), mime: "application/octet-stream".into(), content: String::new(), size, truncated: false, message: "Ce fichier ne semble pas être du texte lisible.".into() });
+        }
+        let truncated = size > MAX_TEXT_BYTES;
+        if truncated { content.push_str("\n\n… Aperçu limité au premier Mo."); }
+        return Ok(PreviewResult { kind: kind.into(), mime: mime.into(), content, size, truncated, message: String::new() });
+    }
+
+    if size > MAX_MEDIA_BYTES {
+        return Ok(PreviewResult { kind: "unsupported".into(), mime: mime.into(), content: String::new(), size, truncated: false, message: "Fichier trop volumineux pour l’aperçu intégré (limite : 24 Mo).".into() });
+    }
+
+    let bytes = fs::read(&target).map_err(|e| format!("Lecture impossible : {e}"))?;
+    Ok(PreviewResult { kind: kind.into(), mime: mime.into(), content: STANDARD.encode(bytes), size, truncated: false, message: String::new() })
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FileEntry {
@@ -510,7 +587,7 @@ pub fn run() {
          .manage(TransferRegistry::default())
         .manage(SearchIndex::default())
         .invoke_handler(tauri::generate_handler![
-            list_directory, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer, list_recycle_bin, restore_recycle_item, path_exists, index_directories, search_index
+            list_directory, preview_file, get_drives, create_directory, rename_path, copy_path, move_path, delete_path, transfer_path, control_transfer, list_recycle_bin, restore_recycle_item, path_exists, index_directories, search_index
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au démarrage de MRS Explorer");
