@@ -171,22 +171,22 @@
     try{
       while(operationQueue.some(op=>op.status==="waiting")){
         const next=operationQueue.find(op=>op.status==="waiting")!;
-        operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"running"}:op);
+        operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"running" as const}:op);
         try{
-          if(next.kind==="mkdir")await invoke("create_directory",{parent:currentPath,name:next.name});
+          if(next.kind==="mkdir")await invoke("create_directory",{parent:next.destination,name:next.name});
           else if(next.kind==="rename")await invoke("rename_path",{path:next.source,newName:next.name});
           else if(next.kind==="copy")await invoke("copy_path",{source:next.source,destinationDir:next.destination});
           else if(next.kind==="move")await invoke("move_path",{source:next.source,destinationDir:next.destination});
           else await invoke("delete_path",{path:next.source});
-          operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done",message:"Terminé"}:op);
-        }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error",message:String(e)}:op);}
+          operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done" as const,message:"Terminé"}:op);
+        }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
       }
     }finally{
       processingQueue=false;await refresh();
       if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
     }
   }
-  function createFolder(){const name=prompt("Nom du nouveau dossier :")?.trim();if(name)enqueueOperation({kind:"mkdir",source:currentPath,name});}
+  function createFolder(){const name=prompt("Nom du nouveau dossier :")?.trim();if(name)enqueueOperation({kind:"mkdir",source:currentPath,destination:currentPath,name});}
   function renameSelected(){
     const paths=selectedFilePaths();if(paths.length!==1){error="Sélectionne un seul élément pour le renommer.";return;}
     const current=paths[0].split(/[\\\\/]/).pop()||"";
