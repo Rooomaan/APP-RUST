@@ -219,3 +219,13 @@
 
 .active-profile-chip{max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 7px;border:1px solid #2b394b;border-radius:5px;background:#151e2a;color:var(--accent);font:600 8px "DM Sans",sans-serif;cursor:pointer}
 .active-profile-chip:hover{border-color:var(--accent);background:var(--accent-soft)}
+
+
+.profiles-panel{overflow-y:auto;overscroll-behavior:contain}
+.profiles-panel .profile-list{flex-shrink:0}
+.profiles-panel .search-primary:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.4)}
+.profiles-panel .extension-input{width:100%;margin:3px 0}
+.profile-error{padding:8px 10px;border:1px solid #8b555555;border-radius:6px;background:#3a202022;color:#e5a0a0}
+.profiles-panel .profile-card-actions button{white-space:nowrap}
+@media(max-height:760px){.profiles-panel .profile-list{max-height:30vh}.profiles-panel{max-height:calc(100vh - 28px);top:14px}}
+@media(max-width:620px){.profiles-panel{right:7px;width:calc(100vw - 14px)}.profile-card-top{flex-direction:column}.profile-card-actions{flex-wrap:wrap}}
