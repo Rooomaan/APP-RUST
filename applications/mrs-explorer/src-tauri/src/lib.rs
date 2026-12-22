@@ -1168,3 +1168,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("Erreur au démarrage de MRS Explorer");
 }
+
+#[cfg(test)]
+mod tests;
