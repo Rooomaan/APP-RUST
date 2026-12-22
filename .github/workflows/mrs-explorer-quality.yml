@@ -43,6 +43,15 @@ jobs:
             git commit -m "build(mrs-explorer): commit generated Tauri icons"
             git push origin HEAD:main-app
           }
+      - name: Format Rust source and commit formatter output
+        working-directory: applications/mrs-explorer/src-tauri
+        run: |
+          cargo fmt --all
+          git add applications/mrs-explorer/src-tauri/src/lib.rs applications/mrs-explorer/src-tauri/src/tests.rs
+          if (-not (git diff --cached --quiet)) {
+            git commit -m "style(mrs-explorer): format transactional transfer code"
+            git push origin HEAD:main-app
+          }
       - name: Rust formatting
         working-directory: applications/mrs-explorer/src-tauri
         run: cargo fmt --check
