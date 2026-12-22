@@ -159,3 +159,22 @@
 .preview-failure{color:#e59ba2}
 .preview-spinner{width:17px;height:17px;border:2px solid #334358;border-top-color:var(--accent);border-radius:50%;animation:preview-spin .75s linear infinite}
 @keyframes preview-spin{to{transform:rotate(360deg)}}
+
+
+/* Declarative extension hub */
+.extensions-panel{width:min(510px,calc(100vw - 28px));right:14px;max-height:calc(100vh - 76px);display:flex;flex-direction:column;gap:11px}
+.extension-intro{padding:10px 11px;border:1px solid #304158;border-radius:7px;background:#152131;color:#9eafc5;font-size:9px;line-height:1.6}
+.extension-command-list{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
+.extension-pack{padding:10px 11px;border:1px solid #2b394b;border-radius:8px;background:#111923}
+.extension-pack-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:7px}
+.extension-pack-head>div{display:flex;min-width:0;flex-direction:column;gap:4px}
+.extension-pack-head b{color:#dce5f0;font-size:10px}
+.extension-pack-head small{color:#8291a6;font-size:8px;line-height:1.45}
+.extension-command{min-height:31px;display:flex;align-items:center;gap:7px;border-top:1px solid #253140}
+.extension-command>span{min-width:0;flex:1;color:#b9c6d7;font-size:9px}
+.extension-run,.extension-remove{padding:4px 7px;border:1px solid #34465d;border-radius:5px;background:#1a2635;color:#aebdd0;font-size:8px;cursor:pointer}
+.extension-run:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.extension-run:disabled{opacity:.35;cursor:not-allowed}
+.extension-remove{width:24px;padding:4px;color:#d9949b}
+.extension-input{width:100%;height:31px;margin-top:7px;padding:0 9px;border:1px solid #2e3b4d;border-radius:5px;outline:0;background:#0e1620;color:#d5deea;font:9px "Segoe UI",sans-serif}
+.extension-input:focus{border-color:var(--accent)}
