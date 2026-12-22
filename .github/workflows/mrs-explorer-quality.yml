@@ -51,3 +51,5 @@ jobs:
       - name: Frontend production build
         working-directory: applications/mrs-explorer
         run: npm run build
+
+# Revalidate the formatted baseline before safety work.
