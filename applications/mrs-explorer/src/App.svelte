@@ -839,6 +839,16 @@
           <div class="shortcut-row"><kbd>{item[0]}</kbd><span>{item[1]}</span></div>
         {/each}
       </div>
+      {#if extensionPacks.some(p=>p.enabled&&p.commands.some(c=>c.shortcut))}
+        <div class="shortcut-list extension-shortcuts">
+          <div class="eyebrow">RACCOURCIS DES COMMANDES PERSONNALISÉES</div>
+          {#each extensionPacks.filter(p=>p.enabled) as pack}
+            {#each pack.commands.filter(c=>c.shortcut) as command}
+              <div class="shortcut-row"><kbd>{command.shortcut}</kbd><span>{command.name}</span></div>
+            {/each}
+          {/each}
+        </div>
+      {/if}
       <div class="settings-note">Les suppressions passent par la corbeille Windows. Les transferts peuvent s’exécuter en parallèle selon la limite configurée ; les erreurs restent visibles dans la file.</div>
     </section>
   {/if}
