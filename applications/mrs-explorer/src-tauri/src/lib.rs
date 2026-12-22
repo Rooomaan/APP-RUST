@@ -133,7 +133,7 @@ fn preview_file(path: String) -> Result<PreviewResult, String> {
         "aac" => ("audio", "audio/aac"),
         "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "jsonc" | "yaml" | "yml" |
         "xml" | "html" | "css" | "js" | "jsx" | "ts" | "tsx" | "py" | "java" | "c" |
-        "h" | "cpp" | "hpp" | "cs" | "go" | "py" | "php" | "rb" | "sh" | "bat" |
+        "h" | "cpp" | "hpp" | "cs" | "go" | "php" | "rb" | "sh" | "bat" |
         "ps1" | "sql" | "log" | "ini" | "cfg" | "conf" | "env" | "gitignore" |
         "dockerfile" | "makefile" | "csv" | "tsv" | "svg" | "svelte" | "vue" |
         "rsx" | "kt" | "swift" | "dart" | "lua" | "r" | "ipynb" => ("text", "text/plain; charset=utf-8"),
