@@ -12,6 +12,8 @@
   type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean;phase?:string;conflictAction?:"replace"|"rename"|"skip";destinationName?:string};
   type HistoryEntry = {id:number;kind:OperationKind;label:string;source:string;destination?:string;timestamp:number;undoable:boolean;undone?:boolean};
   type RecycleEntry = {id:string;name:string;originalPath:string;deletedAt:number};
+  type SearchResult = {name:string;path:string;isDir:boolean;size:number;modified:number;extension:string};
+  type IndexProgress = {scanned:number;roots:number;currentPath:string;errors:number;phase:string};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -76,6 +78,20 @@
   let recycleOpen = $state(false);
   let recycleEntries = $state<RecycleEntry[]>([]);
   let maxConcurrentTransfers = $state(2);
+  let globalSearchOpen = $state(false);
+  let selectedIndexRoots = $state<string[]>([]);
+  let includeHiddenInIndex = $state(false);
+  let indexProgress = $state<IndexProgress>({scanned:0,roots:0,currentPath:"",errors:0,phase:"idle"});
+  let indexCount = $state(0);
+  let indexing = $state(false);
+  let searchQuery = $state("");
+  let searchExtension = $state("");
+  let searchKind = $state("all");
+  let searchMinSize = $state("");
+  let searchMaxSize = $state("");
+  let searchResults = $state<SearchResult[]>([]);
+  let searchPerformed = $state(false);
+  let indexUnlisten:(()=>void)|undefined;
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -393,6 +409,34 @@
     favorites=favorites.includes(path)?favorites.filter(p=>p!==path):[...favorites,path];
   }
   function isFavorite(path:string){return favorites.includes(path);}
+  function openGlobalSearch(){
+    selectedIndexRoots=drives.filter(d=>selectedIndexRoots.includes(d));
+    if(!selectedIndexRoots.length)selectedIndexRoots=[...drives];
+    globalSearchOpen=true;
+  }
+  async function startIndexing(){
+    if(indexing)return;
+    indexing=true;searchResults=[];searchPerformed=false;indexProgress={scanned:0,roots:selectedIndexRoots.length,currentPath:"",errors:0,phase:"starting"};
+    try{indexCount=await invoke<number>("index_directories",{roots:selectedIndexRoots,includeHidden:includeHiddenInIndex});indexProgress={...indexProgress,scanned:indexCount,phase:"completed"};}
+    catch(e){error="Indexation : "+String(e);indexProgress={...indexProgress,phase:"error"};}
+    finally{indexing=false;}
+  }
+  async function runGlobalSearch(){
+    if(!searchQuery.trim()&&!searchExtension.trim()){error="Saisis un nom, un mot ou une extension à rechercher.";return;}
+    if(indexCount===0){error="Index vide : lance d’abord l’indexation des emplacements.";return;}
+    try{
+      const min=searchMinSize.trim()?Math.max(0,Number(searchMinSize)*1024*1024):null;
+      const max=searchMaxSize.trim()?Math.max(0,Number(searchMaxSize)*1024*1024):null;
+      searchResults=await invoke<SearchResult[]>("search_index",{query:searchQuery,extension:searchExtension,kind:searchKind,minSize:min,maxSize:max,limit:1000});searchPerformed=true;
+    }catch(e){error="Recherche : "+String(e);}
+  }
+  async function openSearchResult(item:SearchResult){
+    const path=item.isDir?item.path:item.path.slice(0,Math.max(item.path.lastIndexOf("\\\\"),item.path.lastIndexOf("/")));
+    if(!path)return;
+    await navigate(path);
+    if(!item.isDir){selected=item.path;selectedPaths=new Set([item.path]);selectionAnchor=item.path;}
+    globalSearchOpen=false;
+  }
   async function init(){
     try{
       const savedHistory=localStorage.getItem("mrs-explorer-history");if(savedHistory)operationHistory=JSON.parse(savedHistory);historyLoaded=true;
@@ -419,8 +463,9 @@
       const p=event.payload;const id=Number(p.id);
       operationQueue=operationQueue.map(op=>op.id===id?{...op,progress:p.percent,transferred:p.transferred,total:p.total,speed:p.bytesPerSecond,currentFile:p.currentFile,elapsedMs:p.elapsedMs,phase:p.phase,paused:p.phase==="paused"}:op);
     }).then(unlisten=>{if(disposed)unlisten();else transferUnlisten=unlisten;});
+    listen<IndexProgress>("mrs-index-progress",event=>{indexProgress=event.payload;}).then(unlisten=>{if(disposed)unlisten();else indexUnlisten=unlisten;});
     void init();
-    return ()=>{disposed=true;transferUnlisten?.();};
+    return ()=>{disposed=true;transferUnlisten?.();indexUnlisten?.();};
   });
   function fileType(name:string){
     const ext=name.split(".").pop()?.toLowerCase()||"";
@@ -451,6 +496,7 @@
       <button class="tool-button" class:active={splitOpen} title="Double panneau · Ctrl+Maj+P" onclick={toggleSplitPane}>◫</button>
       <button class="tool-button" class:active={detailsOpen} title="Inspecteur" onclick={()=>detailsOpen=!detailsOpen}>▤</button>
       <button class="tool-button" class:active={settingsOpen} title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
+      <button class="tool-button" class:active={globalSearchOpen} title="Recherche globale indexée" onclick={openGlobalSearch}>⌕</button>
       <button class="tool-button" class:active={shortcutsOpen} title="Raccourcis clavier" onclick={()=>shortcutsOpen=!shortcutsOpen}>⌨</button>
     </div>
   </header>
@@ -666,6 +712,34 @@
         {/each}
       </div>
       <div class="settings-note">Les suppressions passent par la corbeille Windows. Les opérations sont exécutées séquentiellement ; les erreurs restent visibles dans la file.</div>
+    </section>
+  {/if}
+  {#if globalSearchOpen}
+    <div class="settings-backdrop" onclick={()=>globalSearchOpen=false}></div>
+    <section class="settings-panel global-search-panel">
+      <div class="settings-title"><div><div class="eyebrow">MRS SEARCH ENGINE</div><h2>Recherche globale</h2></div><button class="subtle-button" onclick={()=>globalSearchOpen=false}>×</button></div>
+      <div class="search-index-block">
+        <div class="search-block-heading"><b>1 · INDEXER LES EMPLACEMENTS</b><span>{indexCount.toLocaleString("fr-FR")} éléments en mémoire</span></div>
+        <div class="index-roots">{#each drives as drive}<label><input type="checkbox" checked={selectedIndexRoots.includes(drive)} onchange={(e)=>selectedIndexRoots=e.currentTarget.checked?[...selectedIndexRoots,drive]:selectedIndexRoots.filter(x=>x!==drive)}/><span>{drive}</span></label>{/each}</div>
+        <label class="index-hidden-option"><input type="checkbox" bind:checked={includeHiddenInIndex}/> Inclure les éléments masqués</label>
+        <button class="search-primary" disabled={indexing||selectedIndexRoots.length===0} onclick={startIndexing}>{indexing?"Indexation en cours…":"Construire / actualiser l’index"}</button>
+        {#if indexing||indexProgress.phase==="completed"}
+          <div class="index-progress"><div><span>{indexProgress.scanned.toLocaleString("fr-FR")} éléments parcourus</span><span>{indexProgress.errors} erreurs ignorées</span></div><div class="transfer-progress"><div style:width={indexing?"100%":"100%"}></div></div>{#if indexProgress.currentPath}<small title={indexProgress.currentPath}>{indexProgress.currentPath}</small>{/if}</div>
+        {/if}
+      </div>
+      <div class="search-index-block">
+        <div class="search-block-heading"><b>2 · RECHERCHER DANS L’INDEX</b><span>Jusqu’à 1 000 résultats</span></div>
+        <input class="global-search-input" placeholder="Nom, partie du nom ou chemin…" bind:value={searchQuery} onkeydown={(e)=>e.key==="Enter"&&runGlobalSearch()}/>
+        <div class="search-filter-grid"><label>Extension<input placeholder="pdf, png, rs…" bind:value={searchExtension}/></label><label>Type<select bind:value={searchKind}><option value="all">Tous</option><option value="files">Fichiers</option><option value="folders">Dossiers</option></select></label><label>Taille min. (Mo)<input type="number" min="0" placeholder="Aucune" bind:value={searchMinSize}/></label><label>Taille max. (Mo)<input type="number" min="0" placeholder="Aucune" bind:value={searchMaxSize}/></label></div>
+        <button class="search-primary" disabled={indexing||indexCount===0} onclick={runGlobalSearch}>Rechercher</button>
+      </div>
+      {#if searchPerformed}
+        <div class="search-results-heading"><b>{searchResults.length.toLocaleString("fr-FR")} résultat(s)</b><span>Tri : correspondance du nom puis ordre alphabétique</span></div>
+        <div class="global-search-results">{#each searchResults as item (item.path)}
+          <button class="global-search-result" onclick={()=>openSearchResult(item)}><span class:folder={item.isDir}>{item.isDir?"▰":"▤"}</span><span class="global-search-result-copy"><b>{item.name}</b><small>{item.path}</small></span><em>{item.isDir?"Dossier":formatSize(item.size)}</em></button>
+        {/each}{#if searchResults.length===0}<div class="inspector-empty"><b>Aucun résultat</b><span>Essaie un autre terme ou élargis les filtres.</span></div>{/if}</div>
+      {/if}
+      <div class="settings-note">Index temporaire en mémoire : il est reconstruit après le redémarrage de l’application. Les dossiers système et dépôts volumineux courants sont ignorés pour éviter un index inutilement lourd.</div>
     </section>
   {/if}
   {#if historyOpen}
