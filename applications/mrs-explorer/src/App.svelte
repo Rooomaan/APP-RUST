@@ -432,7 +432,7 @@
     }catch(e){error="Recherche : "+String(e);}
   }
   async function openSearchResult(item:SearchResult){
-    const path=item.isDir?item.path:item.path.slice(0,Math.max(item.path.lastIndexOf("\\\\"),item.path.lastIndexOf("/")));
+    const path=item.isDir?item.path:item.path.slice(0,Math.max(item.path.lastIndexOf("\\"),item.path.lastIndexOf("/")));
     if(!path)return;
     await navigate(path);
     if(!item.isDir){selected=item.path;selectedPaths=new Set([item.path]);selectionAnchor=item.path;}
