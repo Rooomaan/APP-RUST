@@ -181,7 +181,10 @@
   }
   function applyPreset(id:string){
     const p=presets.find(x=>x.id===id)??customPresets.find(x=>x.id===id);if(!p)return;
-    treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;accent=p.accent??accent;treeWidth=p.treeWidth??treeWidth;detailsWidth=p.detailsWidth??detailsWidth;
+    treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;
+    if("accent" in p)accent=p.accent;
+    if("treeWidth" in p)treeWidth=p.treeWidth;
+    if("detailsWidth" in p)detailsWidth=p.detailsWidth;
     if("split" in p)splitOpen=p.split;
     if("hidden" in p)showHidden=p.hidden;
     settingsOpen=false;refresh();
