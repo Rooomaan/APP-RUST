@@ -1,6 +1,11 @@
 name: Build MRS Browser (Windows)
 
 on:
+  push:
+    branches: [main-app]
+    paths:
+      - "applications/mrs-browser/**"
+      - ".github/workflows/mrs-browser-windows.yml"
   workflow_dispatch:
 
 permissions:
@@ -53,19 +58,32 @@ jobs:
           npx tauri icon icon-source.png --output src-tauri/icons
           test -s src-tauri/icons/icon.ico
 
-      - name: Build and publish release
-        uses: tauri-apps/tauri-action@v0.5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build NSIS and MSI packages
+        working-directory: applications/mrs-browser
+        run: npx tauri build --bundles nsis,msi
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
         with:
-          projectPath: applications/mrs-browser
-          tagName: mrs-browser-v__VERSION__
-          releaseName: "MRS Browser v__VERSION__"
-          releaseBody: |
+          name: MRS-Browser-Windows
+          path: |
+            applications/mrs-browser/src-tauri/target/release/bundle/nsis/*.exe
+            applications/mrs-browser/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mrs-browser-v0.1.0
+          name: MRS Browser v0.1.0
+          body: |
             MRS Browser pour Windows.
 
             Navigateur léger basé sur le runtime WebView2 de Windows.
             Installeurs NSIS (.exe) et MSI.
-          releaseDraft: false
-          prerelease: false
-          args: --bundles nsis,msi
+          files: |
+            applications/mrs-browser/src-tauri/target/release/bundle/nsis/*.exe
+            applications/mrs-browser/src-tauri/target/release/bundle/msi/*.msi
+          fail_on_unmatched_files: true
