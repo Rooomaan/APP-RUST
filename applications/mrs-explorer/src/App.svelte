@@ -125,7 +125,7 @@
       <button onclick={goForward} disabled={historyIndex >= history.length - 1} title="Suivant">→</button>
       <button onclick={() => currentPath && navigate(currentPath, false)} title="Actualiser">↻</button>
       <div class="address"><span>⌂</span><input bind:value={currentPath} onkeydown={(e) => e.key === "Enter" && navigate(currentPath)} aria-label="Chemin du dossier" /></div>
-      <button class="icon-button" onclick={() => showHidden = !showHidden} title="Afficher les éléments masqués">{showHidden ? "◉" : "◎"}</button>
+      <button class="icon-button" onclick={() => { showHidden = !showHidden; refresh(); }} title="Afficher les éléments masqués">{showHidden ? "◉" : "◎"}</button>
     </div>
     <div class="top-actions"><span class="status-dot"></span><span>LOCAL</span></div>
   </header>
@@ -177,7 +177,7 @@
             {#if expanded.has(drive)}
               {#if loading.has(drive)}<div class="tree-loading">Chargement…</div>{:else}
                 {#each (children.get(drive) || []).filter(e => e.isDir && matches(e)) as child (child.path)}
-                  <TreeBranch {child} level={1} {expanded} {children} {loading} {toggleFolder} {navigate} {currentPath} {matches} />
+                  {@render TreeBranch(child, 1, expanded, children, loading, toggleFolder, navigate, currentPath, matches)}
                 {/each}
               {/if}
             {/if}
