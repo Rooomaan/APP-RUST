@@ -624,7 +624,7 @@
     if(!path)return;
     favorites=favorites.includes(path)?favorites.filter(p=>p!==path):[...favorites,path];
   }
-  function isFavorite(path:string){return favorites.includes(path);}
+  function isFavorite(path:string=currentPath){return favorites.includes(path);}
   function openGlobalSearch(){
     selectedIndexRoots=drives.filter(d=>selectedIndexRoots.includes(d));
     if(!selectedIndexRoots.length)selectedIndexRoots=[...drives];
@@ -685,7 +685,7 @@
   });
   function fileType(name:string){
     const ext=name.split(".").pop()?.toLowerCase()||"";
-    const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",gif:"Image GIF",bmp:"Image BMP",ico:"Icône",svg:"Image vectorielle",pdf:"Document PDF",mp4:"Vidéo MP4",mkv:"Vidéo",mov:"Vidéo MOV",webm:"Vidéo WebM",mp3:"Audio MP3",wav:"Audio WAV",ogg:"Audio OGG",flac:"Audio FLAC",m4a:"Audio M4A",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",svelte:"Composant Svelte",vue:"Composant Vue",json:"Fichier JSON",toml:"Configuration"};
+    const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",gif:"Image GIF",bmp:"Image BMP",ico:"Icône",svg:"Image vectorielle",mp4:"Vidéo MP4",mkv:"Vidéo",mov:"Vidéo MOV",webm:"Vidéo WebM",mp3:"Audio MP3",wav:"Audio WAV",ogg:"Audio OGG",flac:"Audio FLAC",m4a:"Audio M4A",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",svelte:"Composant Svelte",vue:"Composant Vue",json:"Fichier JSON",toml:"Configuration"};
     return types[ext]||((ext.toUpperCase()||"Fichier")+" · Fichier");
   }
   function fileGlyph(name:string){
