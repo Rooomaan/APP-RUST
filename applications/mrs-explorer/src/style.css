@@ -194,3 +194,24 @@
 .extension-context-menu button{display:block;width:100%;padding:8px;border:0;border-radius:5px;background:transparent;color:#cbd6e5;text-align:left;font-size:9px;cursor:pointer}
 .extension-context-menu button:hover{background:#243247;color:#fff}
 .extension-context-menu small{display:block;padding:9px;color:#8291a6;font-size:9px}
+
+
+/* Workspace profile manager */
+.profiles-panel{width:min(560px,calc(100vw - 28px));right:14px;max-height:calc(100vh - 76px);display:flex;flex-direction:column;gap:11px}
+.profile-active-line{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border:1px solid #35445a;border-radius:7px;background:#172333}
+.profile-active-line span{color:#8191a8;font-size:8px;font-weight:700;letter-spacing:1px}
+.profile-active-line b{color:var(--accent);font-size:10px}
+.profile-list{display:flex;flex-direction:column;gap:7px;max-height:42vh;overflow:auto;padding-right:2px}
+.profile-card{padding:10px 11px;border:1px solid #2b394b;border-radius:8px;background:#111923;transition:border-color .15s,background .15s}
+.profile-card.profile-selected{border-color:var(--accent);background:#172231}
+.profile-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.profile-card-top>div{display:flex;min-width:0;flex-direction:column;gap:4px}
+.profile-card-top b{color:#e0e8f3;font-size:10px}
+.profile-card-top small{color:#8493a8;font-size:8px;line-height:1.5}
+.profile-shortcut,.profile-custom-tag{flex-shrink:0;padding:4px 6px;border:1px solid #34445a;border-radius:4px;color:#91a5bf;font-size:7px;letter-spacing:.4px}
+.profile-card-actions{display:flex;align-items:center;gap:6px;margin-top:9px}
+.profile-card-actions .extension-run{min-width:66px}
+.profile-card-actions .extension-remove{margin-left:auto}
+.profiles-panel .settings-section{padding-top:2px}
+.profiles-panel .extension-transfer{flex-wrap:wrap}
+.profiles-panel .settings-note{line-height:1.55}
