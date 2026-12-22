@@ -1,0 +1,52 @@
+name: MRS Explorer quality gates
+
+on:
+  push:
+    branches:
+      - "safety/**"
+    paths:
+      - "applications/mrs-explorer/**"
+      - ".github/workflows/mrs-explorer-quality.yml"
+  pull_request:
+    branches:
+      - "safety/**"
+    paths:
+      - "applications/mrs-explorer/**"
+      - ".github/workflows/mrs-explorer-quality.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Rust and frontend checks (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Rust formatting
+        working-directory: applications/mrs-explorer/src-tauri
+        run: cargo fmt --check
+      - name: Rust clippy
+        working-directory: applications/mrs-explorer/src-tauri
+        run: cargo clippy --all-targets
+      - name: Rust tests
+        working-directory: applications/mrs-explorer/src-tauri
+        run: cargo test
+      - name: Install frontend dependencies
+        working-directory: applications/mrs-explorer
+        run: npm install
+      - name: Svelte and TypeScript check
+        working-directory: applications/mrs-explorer
+        run: npm run check
+      - name: Frontend production build
+        working-directory: applications/mrs-explorer
+        run: npm run build
