@@ -15,6 +15,9 @@
   type SearchResult = {name:string;path:string;isDir:boolean;size:number;modified:number;extension:string};
   type IndexProgress = {scanned:number;roots:number;currentPath:string;errors:number;phase:string};
   type PreviewResult = {kind:string;mime:string;content:string;size:number;truncated:boolean;message:string};
+  type ExtensionAction = "copy-path"|"open-parent"|"search-current"|"toggle-hidden"|"toggle-inspector"|"toggle-split"|"refresh";
+  type ExtensionCommand = {id:string;name:string;action:ExtensionAction};
+  type ExtensionPack = {id:string;name:string;description:string;enabled:boolean;commands:ExtensionCommand[];builtIn?:boolean};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -97,6 +100,15 @@
   let previewLoading = $state(false);
   let previewError = $state("");
   let previewRequest = 0;
+  let extensionsOpen = $state(false);
+  let extensionName = $state("");
+  let extensionAction = $state<ExtensionAction>("copy-path");
+  let extensionCommandName = $state("");
+  let extensionPacks = $state<ExtensionPack[]>([
+    {id:"core-tools",name:"Outils essentiels",description:"Raccourcis pratiques pour les opérations courantes.",enabled:true,builtIn:true,commands:[{id:"core-copy-path",name:"Copier le chemin",action:"copy-path"},{id:"core-open-parent",name:"Ouvrir le dossier parent",action:"open-parent"}]},
+    {id:"developer-tools",name:"Boîte à outils développeur",description:"Accès rapide aux chemins et à la recherche depuis le dossier courant.",enabled:true,builtIn:true,commands:[{id:"dev-search",name:"Rechercher dans ce dossier",action:"search-current"}]},
+    {id:"workspace-tools",name:"Commandes d’espace de travail",description:"Contrôler les panneaux et actualiser la vue.",enabled:true,builtIn:true,commands:[{id:"ws-hidden",name:"Afficher / masquer les fichiers cachés",action:"toggle-hidden"},{id:"ws-inspector",name:"Afficher / masquer l’inspecteur",action:"toggle-inspector"},{id:"ws-split",name:"Basculer le double panneau",action:"toggle-split"},{id:"ws-refresh",name:"Actualiser le dossier",action:"refresh"}]}
+  ]);
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -351,6 +363,42 @@
     if("hidden" in p)showHidden=p.hidden;
     settingsOpen=false;refresh();
   }
+  function runExtensionAction(action:ExtensionAction){
+    const entry=selectedEntry;
+    if(action==="copy-path"){
+      const path=entry?.path||currentPath;
+      void navigator.clipboard.writeText(path).catch(e=>error="Copie impossible : "+String(e));
+    }else if(action==="open-parent"){
+      const path=entry?.path||currentPath;
+      const parent=path.slice(0,Math.max(path.lastIndexOf("\\\\"),path.lastIndexOf("/")));
+      if(parent)void navigate(parent);
+    }else if(action==="search-current"){
+      searchQuery="";searchExtension="";searchKind="all";searchResults=[];searchPerformed=false;globalSearchOpen=true;
+    }else if(action==="toggle-hidden"){
+      showHidden=!showHidden;void refresh();
+    }else if(action==="toggle-inspector")detailsOpen=!detailsOpen;
+    else if(action==="toggle-split")void toggleSplitPane();
+    else if(action==="refresh")void refresh();
+  }
+  function toggleExtension(id:string){
+    extensionPacks=extensionPacks.map(pack=>pack.id===id?{...pack,enabled:!pack.enabled}:pack);
+  }
+  function addExtensionCommand(){
+    const name=extensionCommandName.trim();
+    if(!name){error="Donne un nom à la commande.";return;}
+    const packName=extensionName.trim()||"Mes commandes";
+    let pack=extensionPacks.find(p=>p.id==="user-commands");
+    if(!pack){pack={id:"user-commands",name:packName,description:"Commandes personnalisées créées dans MRS Explorer.",enabled:true,commands:[]};extensionPacks=[...extensionPacks,pack];}
+    extensionPacks=extensionPacks.map(p=>p.id==="user-commands"?{...p,name:packName,commands:[...p.commands,{id:"cmd-"+Date.now(),name,action:extensionAction}]}:p);
+    extensionCommandName="";
+  }
+  function removeExtensionCommand(id:string){
+    extensionPacks=extensionPacks.map(p=>({...p,commands:p.commands.filter(c=>c.id!==id)})).filter(p=>p.builtIn||p.commands.length>0);
+  }
+  function runExtensionCommand(command:ExtensionCommand){
+    runExtensionAction(command.action);
+    extensionsOpen=false;
+  }
   function savePreset(){
     const name=prompt("Nom de cette disposition :")?.trim();if(!name)return;
     const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,hidden:showHidden,view,density,accent,treeWidth,detailsWidth,secondaryWidth};
@@ -372,6 +420,7 @@
     const typing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target instanceof HTMLSelectElement;
     const mod=e.ctrlKey||e.metaKey;
     const key=e.key.toLowerCase();
+    if(mod&&e.shiftKey&&key==="x"){e.preventDefault();extensionsOpen=!extensionsOpen;return;}
     if(mod&&key==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());return;}
     if(mod&&key==="r"||e.key==="F5"){e.preventDefault();refresh();return;}
     if(mod&&key==="t"){e.preventDefault();openTab();return;}
@@ -462,7 +511,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));
+        showHidden=s.showHidden??false;favorites=s.favorites??[];extensionPacks=s.extensions??extensionPacks;treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));
       }
     }catch{}
     try{
@@ -471,7 +520,7 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets,maxConcurrentTransfers}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets,maxConcurrentTransfers,extensions:extensionPacks}));
     if(historyLoaded)localStorage.setItem("mrs-explorer-history",JSON.stringify(operationHistory));
   });
   onMount(()=>{
@@ -515,6 +564,7 @@
       <button class="tool-button" class:active={settingsOpen} title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
       <button class="tool-button" class:active={globalSearchOpen} title="Recherche globale indexée" onclick={openGlobalSearch}>⌕</button>
       <button class="tool-button" class:active={shortcutsOpen} title="Raccourcis clavier" onclick={()=>shortcutsOpen=!shortcutsOpen}>⌨</button>
+      <button class="tool-button" class:active={extensionsOpen} title="Extensions et commandes" onclick={()=>extensionsOpen=!extensionsOpen}>⌘</button>
     </div>
   </header>
 
@@ -794,6 +844,33 @@
         {/each}</div>
       {/if}
       <button class="action-button" onclick={openRecycleBin}>Actualiser la corbeille</button>
+    </section>
+  {/if}
+  {#if extensionsOpen}
+    <div class="settings-backdrop" onclick={()=>extensionsOpen=false}></div>
+    <section class="settings-panel extensions-panel">
+      <div class="settings-title"><div><div class="eyebrow">MRS EXTENSION HUB</div><h2>Extensions & commandes</h2></div><button class="subtle-button" onclick={()=>extensionsOpen=false}>×</button></div>
+      <div class="extension-intro">Active uniquement les outils dont tu as besoin. Les extensions actuelles sont déclaratives : elles utilisent les actions sécurisées de MRS Explorer et n’exécutent pas de code arbitraire.</div>
+      <div class="extension-command-list">
+        {#each extensionPacks as pack (pack.id)}
+          <article class="extension-pack">
+            <div class="extension-pack-head"><div><b>{pack.name}</b><small>{pack.description}</small></div><button class:toggle-on={pack.enabled} class="toggle" onclick={()=>toggleExtension(pack.id)}>{pack.enabled?"ACTIVÉ":"DÉSACTIVÉ"}</button></div>
+            {#each pack.commands as command (command.id)}
+              <div class="extension-command"><span>{command.name}</span><button class="extension-run" disabled={!pack.enabled} onclick={()=>runExtensionCommand(command)}>Exécuter ↗</button>{#if !pack.builtIn}<button class="extension-remove" title="Supprimer la commande" onclick={()=>removeExtensionCommand(command.id)}>×</button>{/if}</div>
+            {/each}
+          </article>
+        {/each}
+      </div>
+      <div class="settings-section">
+        <label>CRÉER UNE COMMANDE PERSONNALISÉE</label>
+        <input class="extension-input" placeholder="Nom du groupe (facultatif)" bind:value={extensionName}/>
+        <input class="extension-input" placeholder="Nom de la commande" bind:value={extensionCommandName}/>
+        <select class="extension-input" bind:value={extensionAction}>
+          <option value="copy-path">Copier le chemin sélectionné</option><option value="open-parent">Ouvrir le dossier parent</option><option value="search-current">Ouvrir la recherche globale</option><option value="toggle-hidden">Afficher / masquer les éléments cachés</option><option value="toggle-inspector">Afficher / masquer l’inspecteur</option><option value="toggle-split">Basculer le double panneau</option><option value="refresh">Actualiser le dossier</option>
+        </select>
+        <button class="search-primary" onclick={addExtensionCommand}>＋ Ajouter la commande</button>
+      </div>
+      <div class="settings-note">Les commandes et leur état sont sauvegardés localement. Raccourci : Ctrl + Maj + X. Les extensions externes exécutables et les téléchargements de code ne sont volontairement pas activés dans cette première version.</div>
     </section>
   {/if}
   {#if settingsOpen}
