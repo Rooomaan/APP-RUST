@@ -219,6 +219,9 @@
     if(mod&&key==="r"||e.key==="F5"){e.preventDefault();refresh();return;}
     if(mod&&key==="t"){e.preventDefault();openTab();return;}
     if(mod&&e.shiftKey&&key==="p"){e.preventDefault();toggleSplitPane();return;}
+    if(mod&&e.shiftKey&&key==="e"){e.preventDefault();void expandCurrentBranch();return;}
+    if(e.key==="F1"){e.preventDefault();shortcutsOpen=!shortcutsOpen;return;}
+    if(e.altKey&&e.key==="Enter"){e.preventDefault();detailsOpen=true;return;}
     if(mod&&key==="w"){e.preventDefault();closeTab(activeTab);return;}
     if(mod&&key==="e"||mod&&key==="f"||e.key==="F3"){e.preventDefault();focusSearch();return;}
     if(mod&&e.key==="Tab"){e.preventDefault();const i=tabs.findIndex(t=>t.id===activeTab);const step=e.shiftKey?-1:1;switchTab(tabs[(i+step+tabs.length)%tabs.length]);return;}
@@ -488,7 +491,7 @@
     <section class="settings-panel shortcut-panel">
       <div class="settings-title"><div><div class="eyebrow">PRODUCTIVITÉ</div><h2>Raccourcis clavier</h2></div><button class="subtle-button" onclick={()=>shortcutsOpen=false}>×</button></div>
       <div class="shortcut-list">
-        {#each [["Alt + ←","Précédent"],["Alt + →","Suivant"],["Alt + ↑","Dossier parent"],["Bouton souris arrière","Précédent"],["Bouton souris avant","Suivant"],["Ctrl + L","Barre d’adresse"],["Ctrl + E / Ctrl + F / F3","Recherche dans le dossier"],["F5 / Ctrl + R","Actualiser"],["Ctrl + T","Nouvel onglet"],["Ctrl + W","Fermer l’onglet"],["Ctrl + Tab","Onglet suivant"],["Ctrl + Maj + Tab","Onglet précédent"],["Ctrl + 1 à 9","Activer un onglet"],["Ctrl + Maj + P","Double panneau"],["Ctrl + A","Tout sélectionner"],["Ctrl + C","Copier les chemins sélectionnés"],["↑ / ↓","Déplacer la sélection"],["Maj + ↑ / ↓","Étendre la sélection"],["Entrée","Ouvrir le dossier sélectionné"],["Échap","Effacer / fermer"] ] as item}
+        {#each [["Alt + ←","Précédent"],["Alt + →","Suivant"],["Alt + ↑","Dossier parent"],["Bouton souris arrière","Précédent"],["Bouton souris avant","Suivant"],["Ctrl + L","Barre d’adresse"],["Ctrl + E / Ctrl + F / F3","Recherche dans le dossier"],["F5 / Ctrl + R","Actualiser"],["Ctrl + T","Nouvel onglet"],["Ctrl + W","Fermer l’onglet"],["Ctrl + Tab","Onglet suivant"],["Ctrl + Maj + Tab","Onglet précédent"],["Ctrl + 1 à 9","Activer un onglet"],["Ctrl + Maj + P","Double panneau"],["Ctrl + Maj + E","Déployer le chemin dans l’arborescence"],["Alt + Entrée","Afficher l’inspecteur"],["F1","Afficher les raccourcis"],["Ctrl + A","Tout sélectionner"],["Ctrl + C","Copier les chemins sélectionnés"],["↑ / ↓","Déplacer la sélection"],["Maj + ↑ / ↓","Étendre la sélection"],["Entrée","Ouvrir le dossier sélectionné"],["Échap","Effacer / fermer"] ] as item}
           <div class="shortcut-row"><kbd>{item[0]}</kbd><span>{item[1]}</span></div>
         {/each}
       </div>
