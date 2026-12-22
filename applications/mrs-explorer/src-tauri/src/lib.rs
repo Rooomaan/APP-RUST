@@ -52,6 +52,18 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn copy_entry(source: &Path, destination: &Path) -> Result<(), String> {
+    if source.is_dir() {
+        if let Err(error) = copy_directory(source, destination) {
+            let _ = fs::remove_dir_all(destination);
+            return Err(error);
+        }
+    } else {
+        fs::copy(source, destination).map_err(|e| format!("Copie impossible : {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn list_directory(path: String, show_hidden: bool) -> Result<DirectoryResult, String> {
     let target = PathBuf::from(&path);
@@ -136,14 +148,7 @@ fn copy_path(source: String, destination_dir: String) -> Result<String, String> 
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() { return Err(format!("La destination existe déjà : {}", destination.display())); }
-    if source.is_dir() {
-        if let Err(error) = copy_directory(&source, &destination) {
-            let _ = fs::remove_dir_all(&destination);
-            return Err(error);
-        }
-    } else {
-        fs::copy(&source, &destination).map_err(|e| format!("Copie impossible : {e}"))?;
-    }
+    copy_entry(&source, &destination)?;
     Ok(destination.to_string_lossy().to_string())
 }
 
@@ -158,7 +163,16 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() { return Err(format!("La destination existe déjà : {}", destination.display())); }
-    fs::rename(&source, &destination).map_err(|e| format!("Déplacement impossible (lecteurs différents ou accès refusé) : {e}"))?;
+    if let Err(rename_error) = fs::rename(&source, &destination) {
+        copy_entry(&source, &destination).map_err(|copy_error| {
+            format!("Déplacement impossible ({rename_error}). Copie de secours impossible : {copy_error}")
+        })?;
+        if let Err(trash_error) = trash::delete(&source) {
+            if destination.is_dir() { let _ = fs::remove_dir_all(&destination); }
+            else { let _ = fs::remove_file(&destination); }
+            return Err(format!("Copie effectuée mais mise à la corbeille de la source impossible : {trash_error}"));
+        }
+    }
     Ok(destination.to_string_lossy().to_string())
 }
 
