@@ -250,7 +250,7 @@
       else if(next.kind==="rename")destination=await invoke<string>("rename_path",{path:next.source,newName:next.name});
       else if(next.kind==="copy"||next.kind==="move")destination=await invoke<string>("transfer_path",{id:String(next.id),source:next.source,destinationDir:next.destination,mode:next.kind,conflictAction:next.conflictAction??"skip",destinationName:next.destinationName??null});
       else await invoke("delete_path",{path:next.source});
-      const history:HistoryEntry={id:Date.now()+next.id,kind:next.kind,label:next.name??next.source.split(/[\\\\/]/).pop()??next.kind,source:next.source,destination,timestamp:Date.now(),undoable:true};
+      const history:HistoryEntry={id:Date.now()+next.id,kind:next.kind,label:next.name??next.source.split(/[\\\\/]/).pop()??next.kind,source:next.source,destination,timestamp:Date.now(),undoable:next.kind==="rename"||next.kind==="delete"};
       operationHistory=[history,...operationHistory].slice(0,250);
       operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done" as const,message:"Terminé"}:op);
     }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
