@@ -722,6 +722,7 @@ impl eframe::App for MrsMusic {
                                     View::Liked => "Titres likés",
                                     View::Queue => "File d'attente",
                                     View::Playlist(_) => "Ta playlist",
+                                    View::Spotify => "Spotify",
                                 };
                                 ui.heading(egui::RichText::new(heading).size(29.0).strong());
                                 ui.label(egui::RichText::new("Une expérience fluide, sans bruit en arrière-plan.").color(MUTED));
