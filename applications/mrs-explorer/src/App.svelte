@@ -388,9 +388,7 @@
   }
   async function runExtensionCommand(command:ExtensionCommand){
     const entry=selectedEntry;
-    if(command.condition==="file"&&(!entry||entry.isDir))return;
-    if(command.condition==="folder"&&(!entry||!entry.isDir))return;
-    if(command.extensionFilter?.trim()&&(!entry||entry.isDir||entry.name.split(".").pop()?.toLowerCase()!==command.extensionFilter.trim().replace(/^\\./,"").toLowerCase()))return;
+    if(!canRunExtensionCommand(command,entry))return;
     const steps=command.steps?.length?command.steps:[command.action];
     for(const action of steps)await runExtensionAction(action);
     contextMenu=null;extensionsOpen=false;
@@ -431,6 +429,12 @@
       extensionPacks=[...extensionPacks.filter(p=>p.builtIn),...extensionPacks.filter(p=>!p.builtIn),...imported];
     }catch(e){error="Import des extensions : "+String(e);}
     finally{input.value="";}
+  }
+  function canRunExtensionCommand(command:ExtensionCommand,entry:Entry|null){
+    if(command.condition==="file"&&(!entry||entry.isDir))return false;
+    if(command.condition==="folder"&&(!entry||!entry.isDir))return false;
+    if(command.extensionFilter?.trim()&&(!entry||entry.isDir||entry.name.split(".").pop()?.toLowerCase()!==command.extensionFilter.trim().replace(/^\\./,"").toLowerCase()))return false;
+    return true;
   }
   function openExtensionContextMenu(event:MouseEvent,entry:Entry){
     event.preventDefault();selectEntry(entry,event);
@@ -914,11 +918,11 @@
     <div class="extension-context-menu" style:left={contextMenu.x+"px"} style:top={contextMenu.y+"px"}>
       <div class="extension-context-heading">COMMANDES MRS</div>
       {#each extensionPacks.filter(p=>p.enabled) as pack}
-        {#each pack.commands.filter(c=>c.condition==="any"||(c.condition==="file"&&selectedEntry&&!selectedEntry.isDir)||(c.condition==="folder"&&selectedEntry?.isDir)&&(!c.extensionFilter||selectedEntry?.name.split(".").pop()?.toLowerCase()===c.extensionFilter.toLowerCase().replace(/^\\./,""))) as command}
+        {#each pack.commands.filter(c=>canRunExtensionCommand(c,selectedEntry)) as command}
           <button onclick={()=>runExtensionCommand(command)}>{command.name}</button>
         {/each}
       {/each}
-      {#if !extensionPacks.some(p=>p.enabled&&p.commands.some(c=>c.condition==="any"||c.condition==="file"&&!selectedEntry?.isDir||c.condition==="folder"&&selectedEntry?.isDir))}<small>Aucune commande compatible</small>{/if}
+      {#if !extensionPacks.some(p=>p.enabled&&p.commands.some(c=>canRunExtensionCommand(c,selectedEntry)))}<small>Aucune commande compatible</small>{/if}
     </div>
   {/if}
   {#if extensionsOpen}
