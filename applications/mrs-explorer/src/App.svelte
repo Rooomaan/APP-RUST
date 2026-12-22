@@ -9,7 +9,9 @@
   type Tab = { id:number; path:string; title:string };
   type Density = "comfortable"|"compact"|"dense";
   type OperationKind = "copy"|"move"|"rename"|"mkdir"|"delete";
-  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean;phase?:string};
+  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean;phase?:string;conflictAction?:"replace"|"rename"|"skip";destinationName?:string};
+  type HistoryEntry = {id:number;kind:OperationKind;label:string;source:string;destination?:string;timestamp:number;undoable:boolean;undone?:boolean};
+  type RecycleEntry = {id:string;name:string;originalPath:string;deletedAt:number};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -68,6 +70,12 @@
   let clipboardMode = $state<"copy"|"move">("copy");
   let nextOperationId = 1;
   let transferUnlisten:(()=>void)|undefined;
+  let operationHistory = $state<HistoryEntry[]>([]);
+  let historyOpen = $state(false);
+  let historyLoaded = false;
+  let recycleOpen = $state(false);
+  let recycleEntries = $state<RecycleEntry[]>([]);
+  let maxConcurrentTransfers = $state(2);
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -170,27 +178,70 @@
     operationQueue=[...operationQueue,{...operation,id:nextOperationId++,status:"waiting"}];
     queueOpen=true;void processOperationQueue();
   }
+  async function runQueuedOperation(next:QueuedOperation){
+    operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"running" as const}:op);
+    try{
+      let destination=next.destination;
+      if(next.kind==="mkdir")destination=await invoke<string>("create_directory",{parent:next.destination,name:next.name});
+      else if(next.kind==="rename")destination=await invoke<string>("rename_path",{path:next.source,newName:next.name});
+      else if(next.kind==="copy"||next.kind==="move")destination=await invoke<string>("transfer_path",{id:String(next.id),source:next.source,destinationDir:next.destination,mode:next.kind,conflictAction:next.conflictAction??"skip",destinationName:next.destinationName??null});
+      else await invoke("delete_path",{path:next.source});
+      const history:HistoryEntry={id:Date.now()+next.id,kind:next.kind,label:next.name??next.source.split(/[\\\\/]/).pop()??next.kind,source:next.source,destination,timestamp:Date.now(),undoable:true};
+      operationHistory=[history,...operationHistory].slice(0,250);
+      operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done" as const,message:"Terminé"}:op);
+    }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
+  }
   async function processOperationQueue(){
     if(processingQueue)return;processingQueue=true;
     try{
-      while(operationQueue.some(op=>op.status==="waiting")){
-        const next=operationQueue.find(op=>op.status==="waiting")!;
-        operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"running" as const}:op);
-        try{
-          if(next.kind==="mkdir")await invoke("create_directory",{parent:next.destination,name:next.name});
-          else if(next.kind==="rename")await invoke("rename_path",{path:next.source,newName:next.name});
-          else if(next.kind==="copy"||next.kind==="move")await invoke("transfer_path",{id:String(next.id),source:next.source,destinationDir:next.destination,mode:next.kind});
-          else await invoke("delete_path",{path:next.source});
-          operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done" as const,message:"Terminé"}:op);
-        }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error" as const,message:String(e)}:op);}
-      }
+      const workers=Array.from({length:Math.max(1,Math.min(4,maxConcurrentTransfers))},async()=>{
+        while(true){
+          const next=operationQueue.find(op=>op.status==="waiting");if(!next)break;
+          await runQueuedOperation(next);
+        }
+      });
+      await Promise.all(workers);
     }finally{
       processingQueue=false;
       const moves=operationQueue.filter(op=>op.kind==="move");
       if(moves.length&&moves.every(op=>op.status==="done"))clipboardItems=[];
-      await refresh();
-      if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
+      await refresh();if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
     }
+  }
+  async function undoHistory(item:HistoryEntry){
+    if(!item.undoable||item.undone)return;
+    try{
+      if(item.kind==="copy"||item.kind==="mkdir"){
+        if(!item.destination)throw new Error("Destination inconnue.");
+        await invoke("delete_path",{path:item.destination});
+      }else if(item.kind==="move"){
+        if(!item.destination)throw new Error("Destination inconnue.");
+        const parent=item.source.slice(0,Math.max(item.source.lastIndexOf("\\\\"),item.source.lastIndexOf("/"))+1);
+        await invoke("transfer_path",{id:"undo-"+item.id,source:item.destination,destinationDir:parent,mode:"move",conflictAction:"skip",destinationName:null});
+      }else if(item.kind==="rename"){
+        if(!item.destination)throw new Error("Destination inconnue.");
+        const oldName=item.source.split(/[\\\\/]/).pop()??"";
+        await invoke("rename_path",{path:item.destination,newName:oldName});
+      }else if(item.kind==="delete")await invoke("restore_recycle_item",{originalPath:item.source});
+      operationHistory=operationHistory.map(h=>h.id===item.id?{...h,undone:true}:h);
+      await refresh();if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
+    }catch(e){error="Annulation impossible : "+String(e);}
+  }
+  async function openRecycleBin(){try{recycleEntries=await invoke<RecycleEntry[]>("list_recycle_bin");recycleOpen=true;}catch(e){error=String(e);}}
+  async function restoreRecycleEntry(item:RecycleEntry){try{await invoke("restore_recycle_item",{originalPath:item.originalPath});recycleEntries=recycleEntries.filter(x=>x.id!==item.id);await refresh();}catch(e){error=String(e);}}
+  async function enqueueTransfer(source:string,destination:string,mode:"copy"|"move"){
+    const name=source.split(/[\\\\/]/).pop()??source;
+    const target=destination.replace(/[\\\\/]+$/,"")+(destination.includes("\\\\")?"\\\\":"/")+name;
+    let conflictAction:"replace"|"rename"|"skip"="skip";let destinationName:string|undefined;
+    if(await invoke<boolean>("path_exists",{path:target})){
+      const choice=prompt("Un élément nommé « "+name+" » existe déjà.\nR = remplacer (l'ancien ira dans la corbeille)\nN = conserver les deux avec un nouveau nom\nI = ignorer","N")?.trim().toLowerCase();
+      if(choice==="r")conflictAction="replace";else if(choice==="n"){conflictAction="rename";destinationName=prompt("Nom du nouvel élément :",name)?.trim()||undefined;if(!destinationName)return;}else return;
+    }
+    enqueueOperation({kind:mode,source,destination,conflictAction,destinationName});
+  }
+  async function dropInto(event:DragEvent,destination:string){
+    event.preventDefault();const source=event.dataTransfer?.getData("text/plain");if(!source||source===destination)return;
+    const mode=confirm("Déplacer l’élément ici ?\nChoisir Annuler pour le copier.")?"move":"copy";await enqueueTransfer(source,destination,mode);
   }
   function createFolder(){const name=prompt("Nom du nouveau dossier :")?.trim();if(name)enqueueOperation({kind:"mkdir",source:currentPath,destination:currentPath,name});}
   function renameSelected(){
@@ -201,7 +252,7 @@
   function copyFiles(cut=false){const paths=selectedFilePaths();if(!paths.length){error="Sélectionne au moins un élément.";return;}clipboardItems=paths;clipboardMode=cut?"move":"copy";queueOpen=true;}
   function pasteFiles(){
     if(!clipboardItems.length){error="Le presse-papiers de fichiers est vide.";return;}
-    const items=[...clipboardItems];for(const source of items)enqueueOperation({kind:clipboardMode,source,destination:currentPath});
+    const items=[...clipboardItems];for(const source of items)await enqueueTransfer(source,currentPath,clipboardMode);
 
   }
   function deleteSelected(){
@@ -337,12 +388,13 @@
   function isFavorite(path:string){return favorites.includes(path);}
   async function init(){
     try{
+      const savedHistory=localStorage.getItem("mrs-explorer-history");if(savedHistory)operationHistory=JSON.parse(savedHistory);historyLoaded=true;
       const saved=localStorage.getItem("mrs-explorer-settings");
       if(saved){
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];
+        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));
       }
     }catch{}
     try{
@@ -351,7 +403,8 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets,maxConcurrentTransfers}));
+    if(historyLoaded)localStorage.setItem("mrs-explorer-history",JSON.stringify(operationHistory));
   });
   onMount(()=>{
     let disposed=false;
