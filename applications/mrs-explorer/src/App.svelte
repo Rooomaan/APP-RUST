@@ -344,6 +344,7 @@
         </div>
         <div class="heading-actions">
           <button class="action-button" class:active={isFavorite()} onclick={()=>toggleFavorite()} title="Ajouter ou retirer des favoris">{isFavorite()?"★":"☆"}</button>
+          {#if splitOpen&&selectedEntry?.isDir}<button class="action-button" onclick={()=>navigateSecondary(selectedEntry.path)} title="Ouvrir le dossier dans le panneau 2">→ Panneau 2</button>{/if}
           <button class="action-button" class:active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();}} title="Afficher les fichiers masqués">◉ <span>Masqués</span></button>
           <div class="view-switch"><button class:active={view==="list"} onclick={()=>view="list"} title="Liste">☷</button><button class:active={view==="grid"} onclick={()=>view="grid"} title="Grille">▦</button></div>
         </div>
