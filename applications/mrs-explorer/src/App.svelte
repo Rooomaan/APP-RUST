@@ -870,7 +870,7 @@
           </div>
         </section>
       {:else}
-        <section class="grid-view" role="region" aria-label="Zone de dépôt en grille" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
+        <section class="grid-view" aria-label="Zone de dépôt en grille" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
             <button class={["grid-card", { selected: selectedPaths.has(entry.path) }]} draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)}  data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>openExtensionContextMenu(e,entry)}>
