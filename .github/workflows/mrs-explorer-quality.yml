@@ -1,4 +1,5 @@
 name: MRS Explorer quality gates
+# Runs on every source change in the isolated safety branch.
 
 on:
   push:
