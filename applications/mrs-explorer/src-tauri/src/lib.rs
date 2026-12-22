@@ -657,6 +657,9 @@ async fn transfer_path(
     if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
         return Err("Destination située dans le dossier source.".into());
     }
+    if mode != "copy" && mode != "move" {
+        return Err("Mode de transfert inconnu.".into());
+    }
     let name = source.file_name().ok_or("Source invalide.")?;
     let requested_name = destination_name
         .as_deref()
@@ -666,17 +669,13 @@ async fn transfer_path(
     let mut destination = destination_dir.join(&requested_name);
     if destination.exists() {
         match conflict_action.as_str() {
-            "replace" => trash::delete(&destination).map_err(|e| {
-                format!("Impossible de déplacer l'ancien élément vers la corbeille : {e}")
-            })?,
+            "replace" => {}
             "rename" => {
                 let stem = Path::new(&requested_name)
                     .file_stem()
                     .and_then(|v| v.to_str())
                     .unwrap_or("Élément");
-                let ext = Path::new(&requested_name)
-                    .extension()
-                    .and_then(|v| v.to_str());
+                let ext = Path::new(&requested_name).extension().and_then(|v| v.to_str());
                 let mut index = 2;
                 loop {
                     let candidate_name = match ext {
@@ -697,6 +696,7 @@ async fn transfer_path(
             _ => return Err(format!("Conflit ignoré : {}", destination.display())),
         }
     }
+    let replace_existing = conflict_action == "replace";
     let control = Arc::new(TransferControl {
         cancelled: AtomicBool::new(false),
         paused: AtomicBool::new(false),
@@ -710,64 +710,27 @@ async fn transfer_path(
     let id_for_task = id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        emit_transfer(
-            &app_handle,
-            &id_for_task,
-            "scanning",
-            &source.to_string_lossy(),
-            0,
-            0,
-            started,
-        );
+        emit_transfer(&app_handle, &id_for_task, "scanning", &source.to_string_lossy(), 0, 0, started);
         let total = total_bytes(&source, &control)?;
         check_transfer(&control)?;
-        emit_transfer(
-            &app_handle,
-            &id_for_task,
-            "running",
-            &source.to_string_lossy(),
-            0,
-            total,
-            started,
-        );
-        if mode == "move" {
-            if fs::rename(&source, &destination).is_ok() {
-                emit_transfer(
-                    &app_handle,
-                    &id_for_task,
-                    "completed",
-                    &destination.to_string_lossy(),
-                    total,
-                    total,
-                    started,
-                );
-                return Ok(destination.to_string_lossy().to_string());
-            }
+        emit_transfer(&app_handle, &id_for_task, "running", &source.to_string_lossy(), 0, total, started);
+
+        if mode == "move" && !destination.exists() && fs::rename(&source, &destination).is_ok() {
+            emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
+            return Ok(destination.to_string_lossy().to_string());
         }
+
+        let parent = destination.parent().ok_or("Destination sans dossier parent.")?;
+        let staged = staging_path(parent)?;
         let mut transferred = 0u64;
         if let Err(error) = copy_with_progress(
-            &source,
-            &destination,
-            &control,
-            &app_handle,
-            &id_for_task,
-            total,
-            &mut transferred,
-            started,
+            &source, &staged, &control, &app_handle, &id_for_task, total, &mut transferred, started,
         ) {
-            if destination.is_dir() {
-                let _ = fs::remove_dir_all(&destination);
-            } else {
-                let _ = fs::remove_file(&destination);
-            }
+            cleanup_staging(&staged);
             emit_transfer(
                 &app_handle,
                 &id_for_task,
-                if control.cancelled.load(Ordering::Relaxed) {
-                    "cancelled"
-                } else {
-                    "error"
-                },
+                if control.cancelled.load(Ordering::Relaxed) { "cancelled" } else { "error" },
                 "",
                 transferred,
                 total,
@@ -775,44 +738,34 @@ async fn transfer_path(
             );
             return Err(error);
         }
-        if let Err(error) = check_transfer(&control) {
-            if destination.is_dir() {
-                let _ = fs::remove_dir_all(&destination);
-            } else {
-                let _ = fs::remove_file(&destination);
+        let matches = match files_match(&source, &staged) {
+            Ok(value) => value,
+            Err(error) => {
+                cleanup_staging(&staged);
+                return Err(format!("Vérification de la copie impossible : {error}"));
             }
-            emit_transfer(
-                &app_handle,
-                &id_for_task,
-                "cancelled",
-                "",
-                transferred,
-                total,
-                started,
-            );
+        };
+        if !matches {
+            cleanup_staging(&staged);
+            return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+        }
+        if let Err(error) = check_transfer(&control) {
+            cleanup_staging(&staged);
+            emit_transfer(&app_handle, &id_for_task, "cancelled", "", transferred, total, started);
+            return Err(error);
+        }
+        if let Err(error) = publish_staged(&staged, &destination, replace_existing) {
+            cleanup_staging(&staged);
             return Err(error);
         }
         if mode == "move" {
             if let Err(error) = trash::delete(&source) {
-                if destination.is_dir() {
-                    let _ = fs::remove_dir_all(&destination);
-                } else {
-                    let _ = fs::remove_file(&destination);
-                }
                 return Err(format!(
-                    "Copie terminée, mais source non supprimée : {error}"
+                    "Destination vérifiée et conservée, source laissée intacte : {error}"
                 ));
             }
         }
-        emit_transfer(
-            &app_handle,
-            &id_for_task,
-            "completed",
-            &destination.to_string_lossy(),
-            total,
-            total,
-            started,
-        );
+        emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
         Ok(destination.to_string_lossy().to_string())
     })
     .await
