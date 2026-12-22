@@ -38,3 +38,13 @@ cargo run --release
 ## Scope
 
 This version is a local music player. It does not stream the Spotify catalogue, import Spotify playlists, or access Spotify account data. Those require supported Spotify platform access and are not simulated by this app.
+
+
+## Metadata, artwork and queue
+
+- Reads embedded audio tags for title, artist and album using Lofty; filenames remain a fallback when tags are missing.
+- Extracts embedded cover artwork to the local MRS Music cache and displays the current track cover in the player bar.
+- Search includes title, artist and album.
+- Sort modes: title, artist, album, filename and full path.
+- Queue entries can be moved up and down without changing the library order.
+- Registers operating-system media controls through Souvlaki, including play, pause, next and previous; metadata is published to the OS media session.
