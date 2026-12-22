@@ -102,6 +102,7 @@
   let previewLoading = $state(false);
   let previewError = $state("");
   let previewRequest = 0;
+  let moreActionsOpen = $state(false);
   let profilesOpen = $state(false);
   let activeProfileId = $state("custom-session");
   let profileNameDraft = $state("");
@@ -585,7 +586,7 @@
     if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();return;}
     if(e.altKey&&e.key==="ArrowUp"){e.preventDefault();goUp();return;}
     if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();return;}
-    if(e.key==="Escape"){filter="";settingsOpen=false;shortcutsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();return;}
+    if(e.key==="Escape"){if(moreActionsOpen){moreActionsOpen=false;return;}filter="";settingsOpen=false;shortcutsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();return;}
     if(e.key==="/"&&!typing){e.preventDefault();focusSearch();return;}
     if(typing)return;
     if(e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);return;}
@@ -791,18 +792,28 @@
           </div>
         </div>
         <div class="heading-actions">
-          <button class="action-button" onclick={createFolder} title="Nouveau dossier · Ctrl+Maj+N">＋ Dossier</button>
-          <button class="action-button" disabled={!selectedCount} onclick={renameSelected} title="Renommer · F2">Renommer</button>
-          <button class="action-button" disabled={!selectedCount} onclick={()=>copyFiles(false)} title="Copier · Ctrl+C">Copier</button>
-          <button class="action-button" disabled={!selectedCount} onclick={()=>copyFiles(true)} title="Couper · Ctrl+X">Couper</button>
-          <button class="action-button" disabled={!clipboardItems.length} onclick={pasteFiles} title="Coller · Ctrl+V">Coller</button>
-          <button class="action-button danger-action" disabled={!selectedCount} onclick={deleteSelected} title="Mettre à la corbeille · Suppr">Supprimer</button>
-          <button class="action-button" class:active={historyOpen} onclick={()=>historyOpen=true}>Historique</button>
-          <button class="action-button" onclick={openRecycleBin}>Corbeille</button>
-          <button class="action-button" class:active={isFavorite()} onclick={()=>toggleFavorite()} title="Ajouter ou retirer des favoris">{isFavorite()?"★":"☆"}</button>
-          {#if splitOpen&&selectedEntry?.isDir}<button class="action-button" onclick={()=>navigateSecondary(selectedEntry.path)} title="Ouvrir le dossier dans le panneau 2">→ Panneau 2</button>{/if}
-          <button class="action-button" class:active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();}} title="Afficher les fichiers masqués">◉ <span>Masqués</span></button>
-          <div class="view-switch"><button class:active={view==="list"} onclick={()=>view="list"} title="Liste">☷</button><button class:active={view==="grid"} onclick={()=>view="grid"} title="Grille">▦</button></div>
+          <div class="primary-actions">
+            <button class="action-button primary-action" onclick={createFolder} title="Nouveau dossier · Ctrl+Maj+N"><span class="action-icon">＋</span><span>Nouveau</span></button>
+            <button class="action-button" disabled={!selectedCount} onclick={renameSelected} title="Renommer · F2">Renommer</button>
+            <span class="action-divider"></span>
+            <button class="action-button icon-action" disabled={!selectedCount} onclick={()=>copyFiles(false)} title="Copier · Ctrl+C" aria-label="Copier">▢</button>
+            <button class="action-button icon-action" disabled={!selectedCount} onclick={()=>copyFiles(true)} title="Couper · Ctrl+X" aria-label="Couper">✂</button>
+            <button class="action-button icon-action" disabled={!clipboardItems.length} onclick={pasteFiles} title="Coller · Ctrl+V" aria-label="Coller">▣</button>
+            <button class="action-button danger-action" disabled={!selectedCount} onclick={deleteSelected} title="Mettre à la corbeille · Suppr">Supprimer</button>
+          </div>
+          <div class="secondary-actions-wrap">
+            <button class="action-button more-actions-trigger" class:active={moreActionsOpen} aria-expanded={moreActionsOpen} aria-haspopup="menu" onclick={()=>moreActionsOpen=!moreActionsOpen}>Plus <span aria-hidden="true">⌄</span></button>
+            {#if moreActionsOpen}
+              <div class="more-actions-menu" role="menu">
+                <button role="menuitem" onclick={()=>{historyOpen=true;moreActionsOpen=false;}}>◷ <span>Historique des opérations</span></button>
+                <button role="menuitem" onclick={()=>{openRecycleBin();moreActionsOpen=false;}}>♲ <span>Ouvrir la corbeille</span></button>
+                <button role="menuitem" class:menu-active={isFavorite()} onclick={()=>{toggleFavorite();moreActionsOpen=false;}}>{isFavorite()?"★":"☆"} <span>{isFavorite()?"Retirer des favoris":"Ajouter aux favoris"}</span></button>
+                <button role="menuitem" class:menu-active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();moreActionsOpen=false;}}>◉ <span>{showHidden?"Masquer les fichiers cachés":"Afficher les fichiers cachés"}</span><kbd>Alt+H</kbd></button>
+                {#if splitOpen&&selectedEntry?.isDir}<button role="menuitem" onclick={()=>{navigateSecondary(selectedEntry.path);moreActionsOpen=false;}}>→ <span>Ouvrir dans le panneau 2</span></button>{/if}
+              </div>
+            {/if}
+          </div>
+          <div class="view-switch" role="group" aria-label="Mode d’affichage"><button class:active={view==="list"} aria-pressed={view==="list"} onclick={()=>view="list"} title="Vue liste">☷</button><button class:active={view==="grid"} aria-pressed={view==="grid"} onclick={()=>view="grid"} title="Vue grille">▦</button></div>
         </div>
       </div>
 
