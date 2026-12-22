@@ -3,9 +3,9 @@
 
   type Entry = { name:string; path:string; isDir:boolean; isHidden:boolean; size:number|null; modified:number|null };
   type Directory = { path:string; parent:string|null; entries:Entry[] };
-  type ViewMode = "list" | "grid";
-  type SortKey = "name" | "type" | "size" | "modified";
+  type SortKey = "name"|"type"|"size"|"modified";
   type Tab = { id:number; path:string; title:string };
+  type Density = "comfortable"|"compact"|"dense";
 
   let currentPath = $state("");
   let entries = $state<Entry[]>([]);
@@ -18,51 +18,57 @@
   let showHidden = $state(false);
   let error = $state("");
   let busy = $state(false);
-  let view = $state<ViewMode>("list");
+  let view = $state<"list"|"grid">("list");
   let sortBy = $state<SortKey>("name");
   let ascending = $state(true);
   let detailsOpen = $state(true);
   let treeOpen = $state(true);
   let settingsOpen = $state(false);
-  let compact = $state(false);
+  let density = $state<Density>("compact");
   let accent = $state("blue");
   let tabs = $state<Tab[]>([]);
-  let activeTab = $state(0);
-  let nextTabId = $state(1);
+  let activeTab = $state(1);
+  let nextTabId = $state(2);
   let history = $state<string[]>([]);
   let historyIndex = $state(-1);
-  let selectedEntry = $derived(entries.find(e => e.path === selected) ?? null);
+  let favorites = $state<string[]>([]);
+  let addressEditing = $state(false);
+  let addressDraft = $state("");
+  let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let foldersCount = $derived(entries.filter(e=>e.isDir).length);
   let filesCount = $derived(entries.filter(e=>!e.isDir).length);
   let crumbs = $derived(currentPath.split(/[\\/]/).filter(Boolean));
+  let selectedCount = $derived(selectedEntry?1:0);
 
   const presets = [
-    {id:"power",name:"Power user",tree:true,details:true,view:"list" as ViewMode,compact:true,hidden:true},
-    {id:"minimal",name:"Minimal",tree:false,details:false,view:"list" as ViewMode,compact:false,hidden:false},
-    {id:"visual",name:"Visuel",tree:true,details:false,view:"grid" as ViewMode,compact:false,hidden:false},
-    {id:"developer",name:"Développeur",tree:true,details:true,view:"list" as ViewMode,compact:true,hidden:true}
+    {id:"power",name:"Power user",description:"Densité maximale, arborescence et inspecteur.",tree:true,details:true,view:"list" as const,density:"dense" as Density,hidden:true},
+    {id:"minimal",name:"Minimal",description:"Une zone de travail sans distraction.",tree:false,details:false,view:"list" as const,density:"comfortable" as Density,hidden:false},
+    {id:"visual",name:"Visuel",description:"Grandes vignettes et navigation simple.",tree:true,details:false,view:"grid" as const,density:"comfortable" as Density,hidden:false},
+    {id:"developer",name:"Développeur",description:"Arborescence compacte et fichiers cachés.",tree:true,details:true,view:"list" as const,density:"compact" as Density,hidden:true}
   ];
 
   async function readDirectory(path:string):Promise<Entry[]> {
-    const result = await invoke<Directory>("list_directory",{path,showHidden});
+    const result=await invoke<Directory>("list_directory",{path,showHidden});
     return result.entries;
   }
   async function navigate(path:string,addHistory=true) {
-    if(!path.trim()) return;
-    busy=true; error="";
+    const target=path.trim();
+    if(!target)return;
+    busy=true;error="";
     try {
-      const result=await invoke<Directory>("list_directory",{path:path.trim(),showHidden});
-      currentPath=result.path; entries=result.entries; selected=result.path;
+      const result=await invoke<Directory>("list_directory",{path:target,showHidden});
+      currentPath=result.path;entries=result.entries;selected="";
       if(addHistory) {
-        history=[...history.slice(0,historyIndex+1),result.path];
-        historyIndex=history.length-1;
+        const next=history.slice(0,historyIndex+1);
+        if(next[next.length-1]!==result.path)next.push(result.path);
+        history=next;historyIndex=next.length-1;
       }
-      const tab=tabs.find(t=>t.id===activeTab);
-      if(tab) tabs=tabs.map(t=>t.id===activeTab?{...t,path:result.path,title:folderName(result.path)}:t);
-      else { tabs=[{id:activeTab,path:result.path,title:folderName(result.path)}]; }
-    } catch(e) { error=String(e); }
-    finally { busy=false; }
+      tabs=tabs.map(t=>t.id===activeTab?{...t,path:result.path,title:folderName(result.path)}:t);
+      if(!tabs.some(t=>t.id===activeTab))tabs=[...tabs,{id:activeTab,path:result.path,title:folderName(result.path)}];
+      addressEditing=false;
+    } catch(e){error=String(e);}
+    finally{busy=false;}
   }
   async function toggleFolder(entry:Entry) {
     if(!entry.isDir)return;
@@ -76,23 +82,23 @@
     }
   }
   async function refresh(){
+    if(!currentPath)return;
+    const open=[...expanded];
     children=new Map();
-    if(currentPath) await navigate(currentPath,false);
-    for(const path of expanded) {
-      if(path!==currentPath) {
-        try{children=new Map([...children,[path,await readDirectory(path)]]);}catch{}
-      }
+    await navigate(currentPath,false);
+    for(const path of open){
+      try{children=new Map([...children,[path,await readDirectory(path)]]);}catch{}
     }
   }
   function matches(e:Entry){return !filter||e.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase());}
   function compareEntries(a:Entry,b:Entry){
     if(a.isDir!==b.isDir)return a.isDir?-1:1;
-    let result=0;
-    if(sortBy==="name")result=a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});
-    if(sortBy==="type")result=(a.isDir?"folder":a.name.split(".").pop()||"file").localeCompare(b.isDir?"folder":b.name.split(".").pop()||"file");
-    if(sortBy==="size")result=(a.size??-1)-(b.size??-1);
-    if(sortBy==="modified")result=(a.modified??0)-(b.modified??0);
-    return ascending?result:-result;
+    let n=0;
+    if(sortBy==="name")n=a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});
+    if(sortBy==="type")n=(a.isDir?"folder":a.name.split(".").pop()||"file").localeCompare(b.isDir?"folder":b.name.split(".").pop()||"file");
+    if(sortBy==="size")n=(a.size??-1)-(b.size??-1);
+    if(sortBy==="modified")n=(a.modified??0)-(b.modified??0);
+    return ascending?n:-n;
   }
   function folderName(path:string){const parts=path.split(/[\\/]/).filter(Boolean);return parts.at(-1)||path||"Ce PC";}
   function formatSize(size:number|null){if(size===null)return "—";if(size<1024)return size+" o";if(size<1048576)return (size/1024).toFixed(1)+" Ko";if(size<1073741824)return (size/1048576).toFixed(1)+" Mo";return (size/1073741824).toFixed(2)+" Go";}
@@ -101,53 +107,86 @@
   function goForward(){if(historyIndex<history.length-1){historyIndex++;navigate(history[historyIndex],false);}}
   function goUp(){const p=currentPath.replace(/[\\/]+$/,"");const i=Math.max(p.lastIndexOf("\\"),p.lastIndexOf("/"));if(i>=0)navigate(p.slice(0,i+1));}
   function openTab(path=currentPath){
-    const id=nextTabId++;tabs=[...tabs,{id,path,title:folderName(path)}];activeTab=id;navigate(path,false);
+    const id=nextTabId++;tabs=[...tabs,{id,path,title:folderName(path)}];activeTab=id;if(path)navigate(path,false);
   }
   function switchTab(tab:Tab){activeTab=tab.id;navigate(tab.path,false);}
-  function closeTab(id:number){if(tabs.length===1)return;const next=tabs.filter(t=>t.id!==id);tabs=next;if(activeTab===id)switchTab(next[Math.max(0,tabs.findIndex(t=>t.id===id)-1)]??next[0]);}
+  function closeTab(id:number){
+    if(tabs.length===1)return;
+    const index=tabs.findIndex(t=>t.id===id);
+    const next=tabs.filter(t=>t.id!==id);tabs=next;
+    if(activeTab===id)switchTab(next[Math.max(0,index-1)]);
+  }
   function applyPreset(id:string){
     const p=presets.find(x=>x.id===id);if(!p)return;
-    treeOpen=p.tree;detailsOpen=p.details;view=p.view;compact=p.compact;showHidden=p.hidden;settingsOpen=false;refresh();
+    treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;showHidden=p.hidden;settingsOpen=false;refresh();
   }
   function toggleSort(key:SortKey){if(sortBy===key)ascending=!ascending;else{sortBy=key;ascending=true;}}
+  function toggleFavorite(path=currentPath){
+    if(!path)return;
+    favorites=favorites.includes(path)?favorites.filter(p=>p!==path):[...favorites,path];
+  }
+  function isFavorite(path:string){return favorites.includes(path);}
   async function init(){
     try{
       const saved=localStorage.getItem("mrs-explorer-settings");
-      if(saved){const s=JSON.parse(saved);treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";compact=s.compact??false;accent=s.accent??"blue";showHidden=s.showHidden??false;}
+      if(saved){
+        const s=JSON.parse(saved);
+        treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
+        density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
+        showHidden=s.showHidden??false;favorites=s.favorites??[];
+      }
     }catch{}
-    try{drives=await invoke<string[]>("get_drives");if(drives.length)await navigate(drives[0]);}
-    catch(e){error=String(e);}
+    try{
+      drives=await invoke<string[]>("get_drives");
+      if(drives.length){tabs=[{id:1,path:drives[0],title:folderName(drives[0])}];await navigate(drives[0]);}
+    }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,detailsOpen,view,compact,accent,showHidden}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,detailsOpen,view,density,accent,showHidden,favorites}));
   });
   function onKeydown(e:KeyboardEvent){
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();document.getElementById("address-input")?.focus();}
+    const target=e.target;
+    const typing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement;
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="r"){e.preventDefault();refresh();}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="t"){e.preventDefault();openTab();}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="w"){e.preventDefault();closeTab(activeTab);}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();document.getElementById("search-input")?.focus();}
     if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();}
     if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();}
-    if(e.key==="Backspace"&&!(e.target instanceof HTMLInputElement)){e.preventDefault();goUp();}
-    if(e.key==="Escape"){filter="";settingsOpen=false;}
+    if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();}
+    if(e.key==="Escape"){filter="";settingsOpen=false;addressEditing=false;selected="";}
+    if(e.key==="/"&&!typing){e.preventDefault();document.getElementById("search-input")?.focus();}
+    if(e.key==="Enter"&&!typing&&selectedEntry?.isDir)navigate(selectedEntry.path);
   }
-  init();
-
-
-  function fileType(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};return types[ext]||((ext.toUpperCase()||"Fichier")+" · Fichier");}
-    function fileGlyph(name:string){const ext=name.split(".").pop()?.toLowerCase()||"";if(["png","jpg","jpeg","webp","svg"].includes(ext))return "▧";if(["mp4","mkv","mov"].includes(ext))return "▷";if(["mp3","wav","flac"].includes(ext))return "♫";if(["zip","rar","7z"].includes(ext))return "▤";if(["rs","py","js","ts","json","toml"].includes(ext))return "⌘";if(["exe","msi"].includes(ext))return "◈";return "▤";}
+  function fileType(name:string){
+    const ext=name.split(".").pop()?.toLowerCase()||"";
+    const types:Record<string,string>={exe:"Application",msi:"Installateur",pdf:"Document PDF",txt:"Fichier texte",md:"Markdown",docx:"Document Word",xlsx:"Classeur Excel",pptx:"Présentation",png:"Image PNG",jpg:"Image JPEG",jpeg:"Image JPEG",webp:"Image WebP",svg:"Image vectorielle",mp4:"Vidéo",mkv:"Vidéo",mp3:"Audio",wav:"Audio",zip:"Archive ZIP",rar:"Archive RAR","7z":"Archive 7-Zip",rs:"Code Rust",py:"Script Python",js:"JavaScript",ts:"TypeScript",json:"Fichier JSON",toml:"Configuration"};
+    return types[ext]||((ext.toUpperCase()||"Fichier")+" · Fichier");
+  }
+  function fileGlyph(name:string){
+    const ext=name.split(".").pop()?.toLowerCase()||"";
+    if(["png","jpg","jpeg","webp","svg"].includes(ext))return "▧";
+    if(["mp4","mkv","mov"].includes(ext))return "▷";
+    if(["mp3","wav","flac"].includes(ext))return "♫";
+    if(["zip","rar","7z"].includes(ext))return "▤";
+    if(["rs","py","js","ts","json","toml"].includes(ext))return "⌘";
+    if(["exe","msi"].includes(ext))return "◈";
+    return "▤";
+  }
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
 <svelte:window onkeydown={onKeydown}/>
 
-<div class="app-shell" data-accent={accent} class:compact>
+<div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
-    <div class="brand"><div class="brand-symbol">M</div><div class="brand-copy"><b>MRS <span>Explorer</span></b><small>FILE WORKSPACE</small></div></div>
-    <div class="appbar-center"><span class="connection-dot"></span><span>ESPACE LOCAL</span></div>
+    <div class="brand"><div class="brand-symbol">M</div><div class="brand-copy"><b>MRS <span>Explorer</span></b><small>WORKSPACE / LOCAL FILE SYSTEM</small></div></div>
+    <div class="appbar-center"><span class="connection-dot"></span>SESSION LOCALE <span class="appbar-separator">/</span> {drives.length} LECTEUR(S)</div>
     <div class="appbar-actions">
-      <button class="tool-button" title="Afficher/masquer l'arborescence" onclick={()=>treeOpen=!treeOpen}>▥</button>
-      <button class="tool-button" title="Afficher/masquer les détails" onclick={()=>detailsOpen=!detailsOpen}>▤</button>
-      <button class:active={settingsOpen} class="tool-button" title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
+      <button class="tool-button" class:active={treeOpen} title="Arborescence" onclick={()=>treeOpen=!treeOpen}>▥</button>
+      <button class="tool-button" class:active={detailsOpen} title="Inspecteur" onclick={()=>detailsOpen=!detailsOpen}>▤</button>
+      <button class="tool-button" class:active={settingsOpen} title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
     </div>
   </header>
 
@@ -155,7 +194,7 @@
     <div class="tabs">
       {#each tabs as tab (tab.id)}
         <button class:active={activeTab===tab.id} class="tab" onclick={()=>switchTab(tab)}>
-          <span class="tab-glyph">▰</span><span class="tab-title">{tab.title}</span>
+          <span class="tab-glyph">▰</span><span class="tab-title">{tab.title||"Nouvel onglet"}</span>
           {#if tabs.length>1}<span class="tab-close" role="button" tabindex="0" onclick={(e)=>{e.stopPropagation();closeTab(tab.id);}} onkeydown={(e)=>e.key==="Enter"&&closeTab(tab.id)}>×</span>{/if}
         </button>
       {/each}
@@ -165,29 +204,31 @@
 
   <div class="navigation-bar">
     <div class="nav-controls">
-      <button class="round-tool" disabled={historyIndex<=0} onclick={goBack} title="Précédent (Alt+←)">←</button>
-      <button class="round-tool" disabled={historyIndex>=history.length-1} onclick={goForward} title="Suivant (Alt+→)">→</button>
-      <button class="round-tool" onclick={goUp} title="Dossier parent">↑</button>
-      <button class="round-tool" onclick={refresh} title="Actualiser (Ctrl+R)">↻</button>
+      <button class="round-tool" disabled={historyIndex<=0} onclick={goBack} title="Précédent · Alt + ←">←</button>
+      <button class="round-tool" disabled={historyIndex>=history.length-1} onclick={goForward} title="Suivant · Alt + →">→</button>
+      <button class="round-tool" onclick={goUp} title="Dossier parent · Retour arrière">↑</button>
+      <button class="round-tool" onclick={refresh} title="Actualiser · Ctrl + R">↻</button>
     </div>
     <div class="addressbar">
       <span class="address-icon">⌂</span>
-      <input id="address-input" bind:value={currentPath} onkeydown={(e)=>e.key==="Enter"&&navigate(currentPath)} aria-label="Adresse du dossier" spellcheck="false"/>
+      <input id="address-input" value={addressEditing?addressDraft:currentPath} onfocus={()=>{addressEditing=true;addressDraft=currentPath;}} oninput={(e)=>addressDraft=e.currentTarget.value} onkeydown={(e)=>{if(e.key==="Enter")navigate(addressDraft);if(e.key==="Escape"){addressEditing=false;}}} aria-label="Adresse du dossier" spellcheck="false"/>
       <span class="address-hint">CTRL L</span>
     </div>
-    <div class="nav-right">
-      <label class="searchbox"><span>⌕</span><input bind:value={filter} placeholder="Rechercher dans ce dossier…" /><kbd> / </kbd></label>
-    </div>
+    <label class="searchbox"><span>⌕</span><input id="search-input" bind:value={filter} placeholder="Filtrer ce dossier…" /><kbd>/</kbd></label>
   </div>
 
   <div class="main-layout">
     {#if treeOpen}
       <aside class="tree-sidebar">
-        <div class="pane-heading"><span>EMPLACEMENTS</span><button class="subtle-button" onclick={()=>treeOpen=false} title="Masquer">‹</button></div>
+        <div class="pane-heading"><span>EXPLORER</span><button class="subtle-button" onclick={()=>treeOpen=false}>‹</button></div>
         <div class="quick-access">
-          <div class="group-label">ACCÈS RAPIDE</div>
-          <button class="place-row" class:current={currentPath===drives[0]} onclick={()=>drives[0]&&navigate(drives[0])}><span class="place-icon home">⌂</span><span>Ce PC</span></button>
-          <div class="group-label drives-label">LECTEURS ET DOSSIERS</div>
+          <div class="group-label">NAVIGATION</div>
+          <button class="place-row" class:current={currentPath===drives[0]} onclick={()=>drives[0]&&navigate(drives[0])}><span class="place-icon">⌂</span><span>Ce PC</span><kbd>PC</kbd></button>
+          <div class="group-label section-gap">FAVORIS <button class="tiny-add" onclick={()=>toggleFavorite()} title="Ajouter l'emplacement actuel">＋</button></div>
+          {#if favorites.length===0}<div class="tree-empty">Ajoute un dossier avec le bouton ☆ de la barre d'adresse.</div>{:else}
+            {#each favorites as path}<button class="place-row favorite-row" onclick={()=>navigate(path)}><span class="place-icon">☆</span><span>{folderName(path)}</span></button>{/each}
+          {/if}
+          <div class="group-label section-gap">LECTEURS ET DOSSIERS</div>
           {#each drives as drive}
             <div class="tree-item">
               <div class="tree-row" class:current={currentPath.toLowerCase()===drive.toLowerCase()}>
@@ -204,14 +245,14 @@
             </div>
           {/each}
         </div>
-        <div class="sidebar-bottom"><span class="live-dot"></span><span>Navigation locale</span><span class="sidebar-version">MRS / 01</span></div>
+        <div class="sidebar-bottom"><span class="live-dot"></span><span>Accès au système de fichiers</span></div>
       </aside>
     {/if}
 
     <main class="file-workspace">
       <div class="workspace-heading">
         <div class="heading-left">
-          <div class="eyebrow">EXPLORATEUR DE FICHIERS</div>
+          <div class="eyebrow">EMPLACEMENT ACTUEL</div>
           <h1>{folderName(currentPath)}</h1>
           <div class="breadcrumbs">
             <button onclick={()=>drives[0]&&navigate(drives[0])}>Ce PC</button>
@@ -222,19 +263,18 @@
           </div>
         </div>
         <div class="heading-actions">
+          <button class="action-button" class:active={isFavorite()} onclick={()=>toggleFavorite()} title="Ajouter ou retirer des favoris">{isFavorite()?"★":"☆"}</button>
           <button class="action-button" class:active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();}} title="Afficher les fichiers masqués">◉ <span>Masqués</span></button>
-          <div class="view-switch">
-            <button class:active={view==="list"} onclick={()=>view="list"} title="Vue détaillée">☷</button>
-            <button class:active={view==="grid"} onclick={()=>view="grid"} title="Vue en grille">▦</button>
-          </div>
+          <div class="view-switch"><button class:active={view==="list"} onclick={()=>view="list"} title="Liste">☷</button><button class:active={view==="grid"} onclick={()=>view="grid"} title="Grille">▦</button></div>
         </div>
       </div>
 
       <div class="summary-strip">
-        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div>
-        <i></i><div class="summary-item"><b>{foldersCount}</b><span>dossiers</span></div>
-        <i></i><div class="summary-item"><b>{filesCount}</b><span>fichiers</span></div>
-        {#if busy}<span class="loading-label"><span class="spinner"></span> Chargement…</span>{/if}
+        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div><i></i>
+        <div class="summary-item"><b>{foldersCount}</b><span>dossiers</span></div><i></i>
+        <div class="summary-item"><b>{filesCount}</b><span>fichiers</span></div>
+        {#if filter}<span class="filter-state">Filtre actif : {filter}</span>{/if}
+        {#if busy}<span class="loading-label"><span class="spinner"></span>Lecture…</span>{/if}
       </div>
 
       {#if error}<div class="error-banner"><span>!</span><div><b>Impossible d'ouvrir cet emplacement</b><small>{error}</small></div><button onclick={()=>error=""}>×</button></div>{/if}
@@ -245,18 +285,14 @@
             <button class="col-name" onclick={()=>toggleSort("name")}>NOM <span>{sortBy==="name"?(ascending?"↑":"↓"):"↕"}</span></button>
             <button class="col-type" onclick={()=>toggleSort("type")}>TYPE <span>{sortBy==="type"?(ascending?"↑":"↓"):"↕"}</span></button>
             <button class="col-size" onclick={()=>toggleSort("size")}>TAILLE <span>{sortBy==="size"?(ascending?"↑":"↓"):"↕"}</span></button>
-            <button class="col-date" onclick={()=>toggleSort("modified")}>MODIFIÉ <span>{sortBy==="modified"?(ascending?"↑":"↓"):"↕"}</span></button>
+            <button class="col-date" onclick={()=>toggleSort("modified")}>MODIFICATION <span>{sortBy==="modified"?(ascending?"↑":"↓"):"↕"}</span></button>
           </div>
           <div class="file-scroll">
-            {#if visibleEntries.length===0}
-              <div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Ce dossier est vide"}</b><span>{filter?"Essaie avec un autre terme de recherche.":"Les éléments apparaîtront ici."}</span></div>
-            {/if}
+            {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Dossier vide"}</b><span>{filter?"Modifie ton filtre pour afficher des éléments.":"Aucun élément dans cet emplacement."}</span></div>{/if}
             {#each visibleEntries as entry (entry.path)}
-              <button class="file-row" class:selected={selected===entry.path} onclick={()=>selected=entry.path} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
+              <button class="file-row" class:selected={selected===entry.path} onclick={()=>selected=entry.path} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selected=entry.path;}}>
                 <span class="file-cell-name"><span class="file-type-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span class="file-label">{entry.name}</span>{#if entry.isHidden}<span class="hidden-tag">MASQUÉ</span>{/if}</span>
-                <span class="file-cell-type">{entry.isDir?"Dossier":fileType(entry.name)}</span>
-                <span class="file-cell-size">{formatSize(entry.size)}</span>
-                <span class="file-cell-date">{formatDate(entry.modified)}</span>
+                <span class="file-cell-type">{entry.isDir?"Dossier":fileType(entry.name)}</span><span class="file-cell-size">{formatSize(entry.size)}</span><span class="file-cell-date">{formatDate(entry.modified)}</span>
               </button>
             {/each}
           </div>
@@ -266,23 +302,21 @@
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
             <button class="grid-card" class:selected={selected===entry.path} onclick={()=>selected=entry.path} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
-              <div class="grid-card-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</div>
-              <span class="grid-card-name">{entry.name}</span><small>{entry.isDir?"Dossier":formatSize(entry.size)}</small>
+              <div class="grid-card-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</div><span class="grid-card-name">{entry.name}</span><small>{entry.isDir?"Dossier":formatSize(entry.size)}</small>
             </button>
           {/each}
         </section>
       {/if}
-      <footer class="statusbar"><span>{visibleEntries.length} élément(s) affiché(s)</span><span>{selectedEntry?selectedEntry.name:"Aucune sélection"}</span><span class="status-spacer"></span><span>{view==="list"?"Vue détaillée":"Vue en grille"}</span></footer>
+      <footer class="statusbar"><span>{visibleEntries.length} élément(s)</span><span>{selectedEntry?selectedEntry.name:"Aucune sélection"}</span><span class="status-spacer"></span><span>{density==="dense"?"Dense":density==="compact"?"Compact":"Confortable"}</span><span>{view==="list"?"Liste":"Grille"}</span></footer>
     </main>
 
     {#if detailsOpen}
       <aside class="details-sidebar">
-        <div class="pane-heading"><span>INSPECTEUR</span><button class="subtle-button" onclick={()=>detailsOpen=false} title="Masquer">›</button></div>
+        <div class="pane-heading"><span>INSPECTEUR</span><button class="subtle-button" onclick={()=>detailsOpen=false}>›</button></div>
         {#if selectedEntry}
           <div class="inspector-content">
             <div class="preview-tile" class:folder={selectedEntry.isDir}>{selectedEntry.isDir?"▰":fileGlyph(selectedEntry.name)}</div>
-            <div class="inspector-name">{selectedEntry.name}</div>
-            <div class="inspector-kind">{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</div>
+            <div class="inspector-name">{selectedEntry.name}</div><div class="inspector-kind">{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</div>
             <div class="inspector-divider"></div>
             <div class="detail-group"><label>EMPLACEMENT</label><p>{selectedEntry.path}</p></div>
             <div class="detail-group"><label>TYPE</label><p>{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</p></div>
@@ -290,11 +324,12 @@
             <div class="detail-group"><label>MODIFICATION</label><p>{formatDate(selectedEntry.modified)}</p></div>
             <div class="detail-group"><label>ATTRIBUT</label><p>{selectedEntry.isHidden?"Masqué":"Standard"}</p></div>
             {#if selectedEntry.isDir}<button class="open-folder-button" onclick={()=>navigate(selectedEntry.path)}>Ouvrir le dossier <span>→</span></button>{/if}
+            <button class="copy-path-button" onclick={()=>navigator.clipboard?.writeText(selectedEntry.path)}>Copier le chemin</button>
           </div>
         {:else}
-          <div class="inspector-empty"><div>⌁</div><b>Aucun élément sélectionné</b><span>Sélectionne un fichier ou un dossier pour afficher ses informations.</span></div>
+          <div class="inspector-empty"><div>⌁</div><b>Aucun élément sélectionné</b><span>Sélectionne un élément pour consulter ses propriétés.</span></div>
         {/if}
-        <div class="inspector-footer">INFORMATIONS LOCALES</div>
+        <div class="inspector-footer">PROPRIÉTÉS DU SYSTÈME</div>
       </aside>
     {/if}
   </div>
@@ -303,16 +338,17 @@
     <div class="settings-backdrop" onclick={()=>settingsOpen=false}></div>
     <section class="settings-panel">
       <div class="settings-title"><div><div class="eyebrow">ESPACE DE TRAVAIL</div><h2>Personnalisation</h2></div><button class="subtle-button" onclick={()=>settingsOpen=false}>×</button></div>
-      <div class="settings-section"><label>PRÉRÉGLAGES</label><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.id==="power"?"Tous les panneaux et informations":preset.id==="minimal"?"Interface épurée":preset.id==="visual"?"Vignettes et navigation":"Vue dense pour les projets"}</span></button>{/each}</div></div>
-      <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence latérale</span><span class:toggle-on={treeOpen} class="toggle">{treeOpen?"ACTIF":"INACTIF"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur de fichiers</span><span class:toggle-on={detailsOpen} class="toggle">{detailsOpen?"ACTIF":"INACTIF"}</span></button></div>
-      <div class="settings-section"><label>APPARENCE</label><button class="setting-row" onclick={()=>compact=!compact}><span>Densité compacte</span><span class:toggle-on={compact} class="toggle">{compact?"ACTIF":"INACTIF"}</span></button><div class="setting-row"><span>Couleur d'accent</span><div class="accent-options"><button class:chosen={accent==="blue"} class="accent blue" onclick={()=>accent="blue"}></button><button class:chosen={accent==="violet"} class="accent violet" onclick={()=>accent="violet"}></button><button class:chosen={accent==="green"} class="accent green" onclick={()=>accent="green"}></button><button class:chosen={accent==="amber"} class="accent amber" onclick={()=>accent="amber"}></button></div></div></div>
-      <div class="settings-note">Les préférences sont enregistrées automatiquement sur cet appareil.</div>
+      <div class="settings-section"><label>PRÉRÉGLAGES DE DISPOSITION</label><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.description}</span></button>{/each}</div></div>
+      <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span class:toggle-on={treeOpen} class="toggle">{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span class:toggle-on={detailsOpen} class="toggle">{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
+      <div class="settings-section"><label>DENSITÉ</label><div class="segmented">{#each ["comfortable","compact","dense"] as d}<button class:active={density===d} onclick={()=>density=d as Density}>{d==="comfortable"?"Aérée":d==="compact"?"Compacte":"Dense"}</button>{/each}</div></div>
+      <div class="settings-section"><label>COULEUR D'ACCENT</label><div class="accent-options">{#each ["blue","violet","green","amber"] as color}<button class:chosen={accent===color} class="accent" class:blue={color==="blue"} class:violet={color==="violet"} class:green={color==="green"} class:amber={color==="amber"} onclick={()=>accent=color} aria-label={color}></button>{/each}</div></div>
+      <div class="settings-note">Les préférences sont enregistrées automatiquement sur cet ordinateur.</div>
     </section>
   {/if}
 </div>
 
 {#snippet TreeBranch(child:Entry,level:number)}
-  <div class="tree-item nested" style:--depth={level}>
+  <div class="tree-item nested" style="--depth:{level}">
     <div class="tree-row" class:current={currentPath.toLowerCase()===child.path.toLowerCase()}>
       <button class="tree-chevron" onclick={()=>toggleFolder(child)}>{expanded.has(child.path)?"⌄":"›"}</button>
       <button class="tree-entry" onclick={()=>navigate(child.path)}><span class="folder-mini">▰</span><span>{child.name}</span></button>
