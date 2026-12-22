@@ -41,6 +41,8 @@ jobs:
           git add applications/mrs-explorer/src-tauri/icons
           if (-not (git diff --cached --quiet)) {
             git commit -m "build(mrs-explorer): commit generated Tauri icons"
+            git fetch origin main-app
+            git rebase origin/main-app
             git push origin HEAD:main-app
           }
       - name: Format Rust source and commit formatter output
@@ -50,6 +52,8 @@ jobs:
           git add src/lib.rs src/tests.rs
           if (-not (git diff --cached --quiet)) {
             git commit -m "style(mrs-explorer): format transactional transfer code"
+            git fetch origin main-app
+            git rebase origin/main-app
             git push origin HEAD:main-app
           }
       - name: Rust formatting
