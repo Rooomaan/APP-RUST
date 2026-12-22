@@ -37,6 +37,10 @@
   let secondarySelected = $state("");
   let secondaryBusy = $state(false);
   let secondaryAddress = $state("");
+  let secondaryWidth = $state(380);
+  let secondaryResizing = $state(false);
+  let secondaryResizeOriginX = 0;
+  let secondaryResizeOriginWidth = 380;
   let treeWidth = $state(238);
   let treeResizing = $state(false);
   let resizeOriginX = 0;
@@ -185,18 +189,22 @@
     if("accent" in p)accent=p.accent;
     if("treeWidth" in p)treeWidth=p.treeWidth;
     if("detailsWidth" in p)detailsWidth=p.detailsWidth;
+    if("secondaryWidth" in p)secondaryWidth=p.secondaryWidth;
     if("split" in p)splitOpen=p.split;
     if("hidden" in p)showHidden=p.hidden;
     settingsOpen=false;refresh();
   }
   function savePreset(){
     const name=prompt("Nom de cette disposition :")?.trim();if(!name)return;
-    const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,view,density,accent,treeWidth,detailsWidth};
+    const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,view,density,accent,treeWidth,detailsWidth,secondaryWidth};
     customPresets=[...customPresets,preset];
   }
   function startDetailsResize(e:PointerEvent){e.preventDefault();detailsResizing=true;detailsResizeOriginX=e.clientX;detailsResizeOriginWidth=detailsWidth;}
   function resizeDetails(e:PointerEvent){if(!detailsResizing)return;detailsWidth=Math.max(190,Math.min(420,detailsResizeOriginWidth+detailsResizeOriginX-e.clientX));}
   function stopDetailsResize(){detailsResizing=false;}
+  function startSecondaryResize(e:PointerEvent){e.preventDefault();secondaryResizing=true;secondaryResizeOriginX=e.clientX;secondaryResizeOriginWidth=secondaryWidth;}
+  function resizeSecondary(e:PointerEvent){if(!secondaryResizing)return;secondaryWidth=Math.max(260,Math.min(720,secondaryResizeOriginWidth+secondaryResizeOriginX-e.clientX));}
+  function stopSecondaryResize(){secondaryResizing=false;}
   function onAuxClick(e:MouseEvent){
     if(e.button===3){e.preventDefault();goBack();}
     else if(e.button===4){e.preventDefault();goForward();}
@@ -260,7 +268,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));customPresets=s.customPresets??[];
+        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];
       }
     }catch{}
     try{
@@ -269,7 +277,7 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,view,density,accent,showHidden,favorites,customPresets}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,secondaryWidth,view,density,accent,showHidden,favorites,customPresets}));
   });
   function fileType(name:string){
     const ext=name.split(".").pop()?.toLowerCase()||"";
@@ -289,7 +297,7 @@
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
-<svelte:window onkeydown={onKeydown} onauxclick={onAuxClick} onpointermove={(e)=>{resizeTree(e);resizeDetails(e);}} onpointerup={()=>{stopTreeResize();stopDetailsResize();}}/>
+<svelte:window onkeydown={onKeydown} onauxclick={onAuxClick} onpointermove={(e)=>{resizeTree(e);resizeDetails(e);resizeSecondary(e);}} onpointerup={()=>{stopTreeResize();stopDetailsResize();stopSecondaryResize();}}/>
 
 <div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
@@ -427,7 +435,8 @@
     </main>
 
     {#if splitOpen}
-      <section class="secondary-workspace">
+      <div class="secondary-resize-handle" class:dragging={secondaryResizing} role="separator" aria-label="Redimensionner le panneau secondaire" aria-orientation="vertical" onpointerdown={startSecondaryResize} ondblclick={()=>secondaryWidth=380}></div>
+      <section class="secondary-workspace" style="width:{secondaryWidth}px;flex:0 0 {secondaryWidth}px">
         <div class="secondary-heading">
           <div class="secondary-title"><span class="secondary-indicator"></span><b>PANNEAU 2</b><small>{secondaryBusy?"CHARGEMENT":visibleSecondaryEntries.length+" ÉLÉMENTS"}</small></div>
           <div class="secondary-actions"><button title="Dossier parent" onclick={()=>{const p=secondaryPath.replace(/[\\/]+$/,"");const i=Math.max(p.lastIndexOf("\\"),p.lastIndexOf("/"));if(i>=0)navigateSecondary(p.slice(0,i+1));}}>↑</button><button title="Actualiser" onclick={()=>navigateSecondary(secondaryPath)}>↻</button><button title="Fermer le panneau" onclick={()=>splitOpen=false}>×</button></div>
