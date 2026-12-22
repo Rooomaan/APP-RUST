@@ -103,7 +103,7 @@
   let previewError = $state("");
   let previewRequest = 0;
   let profilesOpen = $state(false);
-  let activeProfileId = $state("development");
+  let activeProfileId = $state("custom-session");
   let profileNameDraft = $state("");
   let profileDescriptionDraft = $state("");
   let profileImportError = $state("");
@@ -651,7 +651,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];extensionPacks=s.extensions??extensionPacks;treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));workspaceProfiles=Array.isArray(s.workspaceProfiles)&&s.workspaceProfiles.length?[...builtInProfiles,...s.workspaceProfiles.filter((p:WorkspaceProfile)=>!p.builtIn)]:builtInProfiles;activeProfileId=workspaceProfiles.some(p=>p.id===s.activeProfileId)?s.activeProfileId:"development";
+        showHidden=s.showHidden??false;favorites=s.favorites??[];extensionPacks=s.extensions??extensionPacks;treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));secondaryWidth=Math.max(260,Math.min(720,s.secondaryWidth??380));customPresets=s.customPresets??[];maxConcurrentTransfers=Math.max(1,Math.min(4,s.maxConcurrentTransfers??2));workspaceProfiles=Array.isArray(s.workspaceProfiles)&&s.workspaceProfiles.length?[...builtInProfiles,...s.workspaceProfiles.filter((p:WorkspaceProfile)=>!p.builtIn)]:builtInProfiles;activeProfileId=workspaceProfiles.some(p=>p.id===s.activeProfileId)?s.activeProfileId:"custom-session";
       }
     }catch{}
     try{
@@ -696,7 +696,7 @@
 <div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
     <div class="brand"><div class="brand-symbol">M</div><div class="brand-copy"><b>MRS <span>Explorer</span></b><small>WORKSPACE / LOCAL FILE SYSTEM</small></div></div>
-    <div class="appbar-center"><span class="connection-dot"></span>SESSION LOCALE <span class="appbar-separator">/</span> {drives.length} LECTEUR(S)</div>
+    <div class="appbar-center"><span class="connection-dot"></span>SESSION LOCALE <span class="appbar-separator">/</span> {drives.length} LECTEUR(S) <span class="appbar-separator">/</span><button class="active-profile-chip" onclick={()=>profilesOpen=true} title="Changer de profil">{workspaceProfiles.find(p=>p.id===activeProfileId)?.name||"Session personnalisée"}</button></div>
     <div class="appbar-actions">
       <button class="tool-button" class:active={treeOpen} title="Arborescence" onclick={()=>treeOpen=!treeOpen}>▥</button>
       <button class="tool-button" class:active={splitOpen} title="Double panneau · Ctrl+Maj+P" onclick={toggleSplitPane}>◫</button>
