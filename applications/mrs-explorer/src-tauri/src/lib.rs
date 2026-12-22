@@ -892,7 +892,7 @@ fn is_hidden_index_entry(entry: &walkdir::DirEntry) -> bool {
             || entry
                 .metadata()
                 .map(|metadata| metadata.file_attributes() & 0x2 != 0)
-                .unwrap_or(false);
+                .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
