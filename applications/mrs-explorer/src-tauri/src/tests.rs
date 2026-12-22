@@ -80,12 +80,20 @@ fn move_path_moves_file_and_keeps_exact_content() {
 }
 
 #[test]
-fn cancelled_transfer_is_rejected_before_copying() {
+fn cancelled_transfer_keeps_temporary_source_untouched() {
+    let root = test_root("cancel");
+    let source = root.join("source.bin");
+    let destination = root.join("destination.bin");
+    fs::write(&source, b"source must remain intact").unwrap();
     let control = TransferControl {
         cancelled: AtomicBool::new(true),
         paused: AtomicBool::new(false),
     };
+
     assert!(check_transfer(&control).is_err());
+    assert_eq!(fs::read(&source).unwrap(), b"source must remain intact");
+    assert!(!destination.exists());
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
