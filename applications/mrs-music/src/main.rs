@@ -72,6 +72,8 @@ struct MrsMusic {
     sort_mode: u8,
     media_controls: Option<MediaControls>,
     media_rx: Receiver<MediaControlEvent>,
+    cover_texture: Option<egui::TextureHandle>,
+    cover_texture_path: Option<PathBuf>,
 }
 
 impl MrsMusic {
@@ -116,6 +118,8 @@ impl MrsMusic {
             sort_mode: 0,
             media_controls,
             media_rx,
+            cover_texture: None,
+            cover_texture_path: None,
         }
     }
     fn save(&mut self) {
@@ -472,6 +476,16 @@ fn time_label(seconds: f32) -> String {
 impl eframe::App for MrsMusic {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_media_events();
+        let cover_path = self.current.as_ref().and_then(|p| self.tracks.iter().find(|t| &t.path == p)).and_then(|t| t.cover_path.clone());
+        if cover_path != self.cover_texture_path {
+            self.cover_texture = cover_path.as_ref().and_then(|path| fs::read(path).ok()).and_then(|bytes| image::load_from_memory(&bytes).ok()).map(|img| {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                ctx.load_texture("current-track-cover", color, egui::TextureOptions::LINEAR)
+            });
+            self.cover_texture_path = cover_path;
+        }
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = BG;
         visuals.window_fill = PANEL;
@@ -746,9 +760,13 @@ impl eframe::App for MrsMusic {
                 let current = self.current.clone();
                 let title = current.as_ref().map(|p| self.title_for(p)).unwrap_or_else(|| "Prêt à écouter".into());
                 ui.horizontal(|ui| {
-                    egui::Frame::new().fill(egui::Color32::from_rgb(34, 58, 52))
-                        .corner_radius(egui::CornerRadius::same(9)).inner_margin(egui::Margin::same(8))
-                        .show(ui, |ui| { ui.label(egui::RichText::new("♫").size(19.0).color(ACCENT)); });
+                    if let Some(texture) = &self.cover_texture {
+                        ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(54.0, 54.0)));
+                    } else {
+                        egui::Frame::new().fill(egui::Color32::from_rgb(34, 58, 52))
+                            .corner_radius(egui::CornerRadius::same(9)).inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| { ui.label(egui::RichText::new("♫").size(19.0).color(ACCENT)); });
+                    }
                     ui.add_space(3.0);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(title).strong().color(egui::Color32::from_rgb(235, 240, 244)));
