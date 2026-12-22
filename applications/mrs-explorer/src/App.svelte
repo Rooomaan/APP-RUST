@@ -9,7 +9,7 @@
   type Tab = { id:number; path:string; title:string };
   type Density = "comfortable"|"compact"|"dense";
   type OperationKind = "copy"|"move"|"rename"|"mkdir"|"delete";
-  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean};
+  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string;progress?:number;transferred?:number;total?:number;speed?:number;currentFile?:string;elapsedMs?:number;paused?:boolean;phase?:string};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -357,7 +357,7 @@
     let disposed=false;
     listen<TransferProgress>("mrs-transfer-progress",event=>{
       const p=event.payload;const id=Number(p.id);
-      operationQueue=operationQueue.map(op=>op.id===id?{...op,progress:p.percent,transferred:p.transferred,total:p.total,speed:p.bytesPerSecond,currentFile:p.currentFile,elapsedMs:p.elapsedMs,paused:p.phase==="paused"}:op);
+      operationQueue=operationQueue.map(op=>op.id===id?{...op,progress:p.percent,transferred:p.transferred,total:p.total,speed:p.bytesPerSecond,currentFile:p.currentFile,elapsedMs:p.elapsedMs,phase:p.phase,paused:p.phase==="paused"}:op);
     }).then(unlisten=>{if(disposed)unlisten();else transferUnlisten=unlisten;});
     void init();
     return ()=>{disposed=true;transferUnlisten?.();};
@@ -503,7 +503,7 @@
                 </div>
                 {#if op.kind==="copy"||op.kind==="move"}
                   <div class="transfer-progress"><div style:width={(op.progress??0)+"%"}></div></div>
-                  <div class="transfer-meta"><span>{op.transferred!==undefined?formatSize(op.transferred):"Préparation"} / {op.total!==undefined?formatSize(op.total):"—"} · {(op.progress??0).toFixed(1)}%</span><span>{op.speed?formatRate(op.speed):""}{op.speed&&op.total&&op.transferred!==undefined?" · reste "+formatDuration(((op.total-op.transferred)/op.speed)*1000):""}</span></div>
+                  <div class="transfer-meta"><span>{op.phase==="scanning"?"Analyse des fichiers…":op.transferred!==undefined?formatSize(op.transferred):"Préparation"}{op.phase!=="scanning"?" / "+(op.total!==undefined?formatSize(op.total):"—")+" · "+(op.progress??0).toFixed(1)+"%":""}</span><span>{op.speed?formatRate(op.speed):""}{op.speed&&op.total&&op.transferred!==undefined?" · reste "+formatDuration(((op.total-op.transferred)/op.speed)*1000):""}</span></div>
                   {#if op.currentFile}<small class="transfer-current" title={op.currentFile}>{op.currentFile}</small>{/if}
                 {/if}
                 {#if op.status==="error"}<small class="transfer-error">{op.message}</small>{/if}
