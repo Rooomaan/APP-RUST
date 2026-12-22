@@ -6,6 +6,8 @@
   type SortKey = "name"|"type"|"size"|"modified";
   type Tab = { id:number; path:string; title:string };
   type Density = "comfortable"|"compact"|"dense";
+  type OperationKind = "copy"|"move"|"rename"|"mkdir"|"delete";
+  type QueuedOperation = {id:number;kind:OperationKind;source:string;destination?:string;name?:string;status:"waiting"|"running"|"done"|"error";message?:string};
 
   let currentPath = $state("");
   let entries = $state<Entry[]>([]);
@@ -56,6 +58,12 @@
   let favorites = $state<string[]>([]);
   let addressEditing = $state(false);
   let addressDraft = $state("");
+  let operationQueue = $state<QueuedOperation[]>([]);
+  let queueOpen = $state(false);
+  let processingQueue = $state(false);
+  let clipboardItems = $state<string[]>([]);
+  let clipboardMode = $state<"copy"|"move">("copy");
+  let nextOperationId = 1;
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -150,6 +158,53 @@
     const paths=visibleEntries.filter(e=>selectedPaths.has(e.path)).map(e=>e.path);
     if(paths.length)await navigator.clipboard?.writeText(paths.join("\n"));
   }
+  function selectedFilePaths(){
+    const paths=entries.filter(e=>selectedPaths.has(e.path)).map(e=>e.path);
+    return paths.length?paths:(selectedEntry?[selectedEntry.path]:[]);
+  }
+  function enqueueOperation(operation:Omit<QueuedOperation,"id"|"status">){
+    operationQueue=[...operationQueue,{...operation,id:nextOperationId++,status:"waiting"}];
+    queueOpen=true;void processOperationQueue();
+  }
+  async function processOperationQueue(){
+    if(processingQueue)return;processingQueue=true;
+    try{
+      while(operationQueue.some(op=>op.status==="waiting")){
+        const next=operationQueue.find(op=>op.status==="waiting")!;
+        operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"running"}:op);
+        try{
+          if(next.kind==="mkdir")await invoke("create_directory",{parent:currentPath,name:next.name});
+          else if(next.kind==="rename")await invoke("rename_path",{path:next.source,newName:next.name});
+          else if(next.kind==="copy")await invoke("copy_path",{source:next.source,destinationDir:next.destination});
+          else if(next.kind==="move")await invoke("move_path",{source:next.source,destinationDir:next.destination});
+          else await invoke("delete_path",{path:next.source});
+          operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"done",message:"Terminé"}:op);
+        }catch(e){operationQueue=operationQueue.map(op=>op.id===next.id?{...op,status:"error",message:String(e)}:op);}
+      }
+    }finally{
+      processingQueue=false;await refresh();
+      if(splitOpen&&secondaryPath)await navigateSecondary(secondaryPath);
+    }
+  }
+  function createFolder(){const name=prompt("Nom du nouveau dossier :")?.trim();if(name)enqueueOperation({kind:"mkdir",source:currentPath,name});}
+  function renameSelected(){
+    const paths=selectedFilePaths();if(paths.length!==1){error="Sélectionne un seul élément pour le renommer.";return;}
+    const current=paths[0].split(/[\\\\/]/).pop()||"";
+    const name=prompt("Nouveau nom :",current)?.trim();if(name&&name!==current)enqueueOperation({kind:"rename",source:paths[0],name});
+  }
+  function copyFiles(cut=false){const paths=selectedFilePaths();if(!paths.length){error="Sélectionne au moins un élément.";return;}clipboardItems=paths;clipboardMode=cut?"move":"copy";queueOpen=true;}
+  function pasteFiles(){
+    if(!clipboardItems.length){error="Le presse-papiers de fichiers est vide.";return;}
+    const items=[...clipboardItems];for(const source of items)enqueueOperation({kind:clipboardMode,source,destination:currentPath});
+    if(clipboardMode==="move")clipboardItems=[];
+  }
+  function deleteSelected(){
+    const paths=selectedFilePaths();if(!paths.length)return;
+    const label=paths.length===1?paths[0].split(/[\\\\/]/).pop():paths.length+" éléments";
+    if(!confirm("Mettre à la corbeille : "+label+" ?"))return;
+    for(const source of paths)enqueueOperation({kind:"delete",source});
+  }
+  function clearFinishedOperations(){operationQueue=operationQueue.filter(op=>op.status==="waiting"||op.status==="running");}
   function moveSelection(delta:number,extend=false){
     if(!visibleEntries.length)return;
     const index=visibleEntries.findIndex(e=>e.path===selected);
@@ -236,11 +291,15 @@
     if(e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);return;}
     if(e.key==="ArrowUp"){e.preventDefault();moveSelection(-1,e.shiftKey);return;}
     if(mod&&key==="a"){e.preventDefault();selectAll();return;}
-    if(mod&&key==="c"){e.preventDefault();copySelectedPaths();return;}
+    if(mod&&key==="c"){e.preventDefault();copyFiles(false);return;}
+    if(mod&&key==="x"){e.preventDefault();copyFiles(true);return;}
+    if(mod&&key==="v"){e.preventDefault();pasteFiles();return;}
+    if(mod&&e.shiftKey&&key==="n"){e.preventDefault();createFolder();return;}
+    if(e.key==="F2"){e.preventDefault();renameSelected();return;}
     if(e.key==="Enter"&&selectedEntry?.isDir){e.preventDefault();navigate(selectedEntry.path);return;}
     if(e.key==="Home"&&visibleEntries.length){e.preventDefault();selectEntry(visibleEntries[0]);return;}
     if(e.key==="End"&&visibleEntries.length){e.preventDefault();selectEntry(visibleEntries.at(-1)!);return;}
-    if(e.key==="Delete"&&selectedCount){e.preventDefault();error="La suppression sera disponible avec le moteur d'opérations de fichiers.";}
+    if(e.key==="Delete"&&selectedCount){e.preventDefault();deleteSelected();}
   }
   function toggleSort(key:SortKey){if(sortBy===key)ascending=!ascending;else{sortBy=key;ascending=true;}}
   function startTreeResize(e:PointerEvent){e.preventDefault();treeResizing=true;resizeOriginX=e.clientX;resizeOriginWidth=treeWidth;}
@@ -389,6 +448,12 @@
           </div>
         </div>
         <div class="heading-actions">
+          <button class="action-button" onclick={createFolder} title="Nouveau dossier · Ctrl+Maj+N">＋ Dossier</button>
+          <button class="action-button" disabled={!selectedCount} onclick={renameSelected} title="Renommer · F2">Renommer</button>
+          <button class="action-button" disabled={!selectedCount} onclick={()=>copyFiles(false)} title="Copier · Ctrl+C">Copier</button>
+          <button class="action-button" disabled={!selectedCount} onclick={()=>copyFiles(true)} title="Couper · Ctrl+X">Couper</button>
+          <button class="action-button" disabled={!clipboardItems.length} onclick={pasteFiles} title="Coller · Ctrl+V">Coller</button>
+          <button class="action-button danger-action" disabled={!selectedCount} onclick={deleteSelected} title="Mettre à la corbeille · Suppr">Supprimer</button>
           <button class="action-button" class:active={isFavorite()} onclick={()=>toggleFavorite()} title="Ajouter ou retirer des favoris">{isFavorite()?"★":"☆"}</button>
           {#if splitOpen&&selectedEntry?.isDir}<button class="action-button" onclick={()=>navigateSecondary(selectedEntry.path)} title="Ouvrir le dossier dans le panneau 2">→ Panneau 2</button>{/if}
           <button class="action-button" class:active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();}} title="Afficher les fichiers masqués">◉ <span>Masqués</span></button>
@@ -404,6 +469,16 @@
         {#if busy}<span class="loading-label"><span class="spinner"></span>Lecture…</span>{/if}
       </div>
 
+      {#if operationQueue.length}
+        <section class="operation-queue">
+          <div class="queue-heading"><div><b>FILE D’OPÉRATIONS</b><span>{operationQueue.filter(op=>op.status==="waiting"||op.status==="running").length} en attente · {operationQueue.filter(op=>op.status==="done").length} terminée(s)</span></div><div><button onclick={()=>queueOpen=!queueOpen}>{queueOpen?"Réduire":"Afficher"}</button><button onclick={clearFinishedOperations}>Nettoyer</button></div></div>
+          {#if queueOpen}<div class="queue-items">
+            {#each operationQueue as op (op.id)}
+              <div class="queue-item"><span class:queue-error={op.status==="error"} class:queue-done={op.status==="done"}>{op.status==="waiting"?"EN ATTENTE":op.status==="running"?"EN COURS":op.status==="done"?"TERMINÉ":"ERREUR"}</span><b>{op.kind==="mkdir"?"Créer dossier":op.kind==="rename"?"Renommer":op.kind==="copy"?"Copier":op.kind==="move"?"Déplacer":"Corbeille"}</b><small>{op.name??op.source.split(/[\\\\/]/).pop()} {op.status==="error"?"— "+op.message:""}</small></div>
+            {/each}
+          </div>{/if}
+        </section>
+      {/if}
       {#if error}<div class="error-banner"><span>!</span><div><b>Impossible d'ouvrir cet emplacement</b><small>{error}</small></div><button onclick={()=>error=""}>×</button></div>{/if}
 
       {#if view==="list"}
@@ -491,11 +566,11 @@
     <section class="settings-panel shortcut-panel">
       <div class="settings-title"><div><div class="eyebrow">PRODUCTIVITÉ</div><h2>Raccourcis clavier</h2></div><button class="subtle-button" onclick={()=>shortcutsOpen=false}>×</button></div>
       <div class="shortcut-list">
-        {#each [["Alt + ←","Précédent"],["Alt + →","Suivant"],["Alt + ↑","Dossier parent"],["Bouton souris arrière","Précédent"],["Bouton souris avant","Suivant"],["Ctrl + L","Barre d’adresse"],["Ctrl + E / Ctrl + F / F3","Recherche dans le dossier"],["F5 / Ctrl + R","Actualiser"],["Ctrl + T","Nouvel onglet"],["Ctrl + W","Fermer l’onglet"],["Ctrl + Tab","Onglet suivant"],["Ctrl + Maj + Tab","Onglet précédent"],["Ctrl + 1 à 9","Activer un onglet"],["Ctrl + Maj + P","Double panneau"],["Ctrl + Maj + E","Déployer le chemin dans l’arborescence"],["Alt + Entrée","Afficher l’inspecteur"],["F1","Afficher les raccourcis"],["Ctrl + A","Tout sélectionner"],["Ctrl + C","Copier les chemins sélectionnés"],["↑ / ↓","Déplacer la sélection"],["Maj + ↑ / ↓","Étendre la sélection"],["Entrée","Ouvrir le dossier sélectionné"],["Échap","Effacer / fermer"] ] as item}
+        {#each [["Alt + ←","Précédent"],["Alt + →","Suivant"],["Alt + ↑","Dossier parent"],["Bouton souris arrière","Précédent"],["Bouton souris avant","Suivant"],["Ctrl + L","Barre d’adresse"],["Ctrl + E / Ctrl + F / F3","Recherche dans le dossier"],["F5 / Ctrl + R","Actualiser"],["Ctrl + T","Nouvel onglet"],["Ctrl + W","Fermer l’onglet"],["Ctrl + Tab","Onglet suivant"],["Ctrl + Maj + Tab","Onglet précédent"],["Ctrl + 1 à 9","Activer un onglet"],["Ctrl + Maj + P","Double panneau"],["Ctrl + Maj + E","Déployer le chemin dans l’arborescence"],["Alt + Entrée","Afficher l’inspecteur"],["F1","Afficher les raccourcis"],["Ctrl + A","Tout sélectionner"],["Ctrl + C / Ctrl + X","Copier / couper les fichiers"],["Ctrl + V","Coller dans le dossier courant"],["F2","Renommer"],["Ctrl + Maj + N","Nouveau dossier"],["Suppr","Mettre à la corbeille"],["↑ / ↓","Déplacer la sélection"],["Maj + ↑ / ↓","Étendre la sélection"],["Entrée","Ouvrir le dossier sélectionné"],["Échap","Effacer / fermer"] ] as item}
           <div class="shortcut-row"><kbd>{item[0]}</kbd><span>{item[1]}</span></div>
         {/each}
       </div>
-      <div class="settings-note">Les commandes de gestion de fichiers (renommer, supprimer, copier/coller les fichiers) seront activées avec le moteur d’opérations.</div>
+      <div class="settings-note">Les suppressions passent par la corbeille Windows. Les opérations sont exécutées séquentiellement ; les erreurs restent visibles dans la file.</div>
     </section>
   {/if}
   {#if settingsOpen}
