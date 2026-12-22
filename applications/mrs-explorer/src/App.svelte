@@ -166,8 +166,7 @@
     const parts=currentPath.split(/[\\/]/).filter(Boolean);
     let path="";
     for(const part of parts){
-      path=path?path+separator+part:path?part:path+part+separator;
-      if(!path.endsWith(separator))path+=separator;
+      path=path?path.replace(/[\\/]+$/,"")+separator+part:part+separator;
       if(!expanded.has(path)){
         expanded=new Set([...expanded,path]);
         if(!children.has(path)){try{children=new Map([...children,[path,await readDirectory(path)]]);}catch{}}
