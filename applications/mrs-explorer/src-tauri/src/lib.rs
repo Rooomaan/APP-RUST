@@ -474,9 +474,7 @@ fn files_match(left: &Path, right: &Path) -> Result<bool, String> {
     if left_meta.file_type().is_symlink() || right_meta.file_type().is_symlink() {
         return Ok(false);
     }
-    if left_meta.is_file() != right_meta.is_file()
-        || left_meta.is_dir() != right_meta.is_dir()
-    {
+    if left_meta.is_file() != right_meta.is_file() || left_meta.is_dir() != right_meta.is_dir() {
         return Ok(false);
     }
     if left_meta.is_file() {
@@ -531,9 +529,14 @@ fn publish_staged(staged: &Path, destination: &Path, replace: bool) -> Result<()
     let mut backup = None;
     if destination.exists() {
         if !replace {
-            return Err(format!("La destination existe déjà : {}", destination.display()));
+            return Err(format!(
+                "La destination existe déjà : {}",
+                destination.display()
+            ));
         }
-        let parent = destination.parent().ok_or("Destination sans dossier parent.")?;
+        let parent = destination
+            .parent()
+            .ok_or("Destination sans dossier parent.")?;
         let backup_path = staging_path(parent)?;
         fs::rename(destination, &backup_path)
             .map_err(|e| format!("Impossible de préserver l'ancien élément : {e}"))?;
@@ -568,12 +571,18 @@ fn copy_path(source: String, destination_dir: String) -> Result<String, String> 
         return Err("La destination n'est pas un dossier.".into());
     }
     if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
-        return Err("Impossible de copier un dossier dans lui-même ou dans l'un de ses sous-dossiers.".into());
+        return Err(
+            "Impossible de copier un dossier dans lui-même ou dans l'un de ses sous-dossiers."
+                .into(),
+        );
     }
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() {
-        return Err(format!("La destination existe déjà : {}", destination.display()));
+        return Err(format!(
+            "La destination existe déjà : {}",
+            destination.display()
+        ));
     }
     let staged = staging_path(&destination_dir)?;
     if let Err(error) = copy_entry(&source, &staged) {
@@ -582,7 +591,9 @@ fn copy_path(source: String, destination_dir: String) -> Result<String, String> 
     }
     if !files_match(&source, &staged)? {
         cleanup_staging(&staged);
-        return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+        return Err(
+            "Vérification du contenu copié impossible : la source et la copie diffèrent.".into(),
+        );
     }
     if let Err(error) = publish_staged(&staged, &destination, false) {
         cleanup_staging(&staged);
@@ -603,12 +614,18 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
         return Err("La destination n'est pas un dossier.".into());
     }
     if source == destination_dir || (source.is_dir() && destination_dir.starts_with(&source)) {
-        return Err("Impossible de déplacer un dossier dans lui-même ou dans l'un de ses sous-dossiers.".into());
+        return Err(
+            "Impossible de déplacer un dossier dans lui-même ou dans l'un de ses sous-dossiers."
+                .into(),
+        );
     }
     let name = source.file_name().ok_or("Source invalide.")?;
     let destination = destination_dir.join(name);
     if destination.exists() {
-        return Err(format!("La destination existe déjà : {}", destination.display()));
+        return Err(format!(
+            "La destination existe déjà : {}",
+            destination.display()
+        ));
     }
     if fs::rename(&source, &destination).is_ok() {
         return Ok(destination.to_string_lossy().to_string());
@@ -620,7 +637,9 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
     }
     if !files_match(&source, &staged)? {
         cleanup_staging(&staged);
-        return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+        return Err(
+            "Vérification du contenu copié impossible : la source et la copie diffèrent.".into(),
+        );
     }
     if let Err(error) = publish_staged(&staged, &destination, false) {
         cleanup_staging(&staged);
@@ -675,7 +694,9 @@ async fn transfer_path(
                     .file_stem()
                     .and_then(|v| v.to_str())
                     .unwrap_or("Élément");
-                let ext = Path::new(&requested_name).extension().and_then(|v| v.to_str());
+                let ext = Path::new(&requested_name)
+                    .extension()
+                    .and_then(|v| v.to_str());
                 let mut index = 2;
                 loop {
                     let candidate_name = match ext {
@@ -710,27 +731,64 @@ async fn transfer_path(
     let id_for_task = id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        emit_transfer(&app_handle, &id_for_task, "scanning", &source.to_string_lossy(), 0, 0, started);
+        emit_transfer(
+            &app_handle,
+            &id_for_task,
+            "scanning",
+            &source.to_string_lossy(),
+            0,
+            0,
+            started,
+        );
         let total = total_bytes(&source, &control)?;
         check_transfer(&control)?;
-        emit_transfer(&app_handle, &id_for_task, "running", &source.to_string_lossy(), 0, total, started);
+        emit_transfer(
+            &app_handle,
+            &id_for_task,
+            "running",
+            &source.to_string_lossy(),
+            0,
+            total,
+            started,
+        );
 
         if mode == "move" && !destination.exists() && fs::rename(&source, &destination).is_ok() {
-            emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
+            emit_transfer(
+                &app_handle,
+                &id_for_task,
+                "completed",
+                &destination.to_string_lossy(),
+                total,
+                total,
+                started,
+            );
             return Ok(destination.to_string_lossy().to_string());
         }
 
-        let parent = destination.parent().ok_or("Destination sans dossier parent.")?;
+        let parent = destination
+            .parent()
+            .ok_or("Destination sans dossier parent.")?;
         let staged = staging_path(parent)?;
         let mut transferred = 0u64;
         if let Err(error) = copy_with_progress(
-            &source, &staged, &control, &app_handle, &id_for_task, total, &mut transferred, started,
+            &source,
+            &staged,
+            &control,
+            &app_handle,
+            &id_for_task,
+            total,
+            &mut transferred,
+            started,
         ) {
             cleanup_staging(&staged);
             emit_transfer(
                 &app_handle,
                 &id_for_task,
-                if control.cancelled.load(Ordering::Relaxed) { "cancelled" } else { "error" },
+                if control.cancelled.load(Ordering::Relaxed) {
+                    "cancelled"
+                } else {
+                    "error"
+                },
                 "",
                 transferred,
                 total,
@@ -747,11 +805,22 @@ async fn transfer_path(
         };
         if !matches {
             cleanup_staging(&staged);
-            return Err("Vérification du contenu copié impossible : la source et la copie diffèrent.".into());
+            return Err(
+                "Vérification du contenu copié impossible : la source et la copie diffèrent."
+                    .into(),
+            );
         }
         if let Err(error) = check_transfer(&control) {
             cleanup_staging(&staged);
-            emit_transfer(&app_handle, &id_for_task, "cancelled", "", transferred, total, started);
+            emit_transfer(
+                &app_handle,
+                &id_for_task,
+                "cancelled",
+                "",
+                transferred,
+                total,
+                started,
+            );
             return Err(error);
         }
         if let Err(error) = publish_staged(&staged, &destination, replace_existing) {
@@ -765,7 +834,15 @@ async fn transfer_path(
                 ));
             }
         }
-        emit_transfer(&app_handle, &id_for_task, "completed", &destination.to_string_lossy(), total, total, started);
+        emit_transfer(
+            &app_handle,
+            &id_for_task,
+            "completed",
+            &destination.to_string_lossy(),
+            total,
+            total,
+            started,
+        );
         Ok(destination.to_string_lossy().to_string())
     })
     .await
