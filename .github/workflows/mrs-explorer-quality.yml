@@ -1,26 +1,20 @@
-name: MRS Explorer quality gates
-# Runs on every source change in the isolated safety branch.
+name: MRS Explorer Windows validation and installer
 
 on:
   push:
     branches:
-      - "safety/**"
+      - "main-app"
     paths:
       - "applications/mrs-explorer/**"
       - ".github/workflows/mrs-explorer-quality.yml"
-  pull_request:
-    branches:
-      - "safety/**"
-    paths:
-      - "applications/mrs-explorer/**"
-      - ".github/workflows/mrs-explorer-quality.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  quality:
-    name: Rust and frontend checks (Windows)
+  quality-and-package:
+    name: Windows checks, smoke test and installer
     runs-on: windows-latest
     defaults:
       run:
@@ -33,6 +27,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Install frontend dependencies
+        working-directory: applications/mrs-explorer
+        run: npm install
+      - name: Generate Tauri icons from the committed source image
+        working-directory: applications/mrs-explorer
+        run: npm run tauri -- icon src-tauri/icons/app-icon.svg --output src-tauri/icons
       - name: Rust formatting
         working-directory: applications/mrs-explorer/src-tauri
         run: cargo fmt --check
@@ -42,14 +42,30 @@ jobs:
       - name: Rust tests
         working-directory: applications/mrs-explorer/src-tauri
         run: cargo test
-      - name: Install frontend dependencies
-        working-directory: applications/mrs-explorer
-        run: npm install
       - name: Svelte and TypeScript check
         working-directory: applications/mrs-explorer
         run: npm run check
       - name: Frontend production build
         working-directory: applications/mrs-explorer
         run: npm run build
-
-# Revalidate the formatted baseline before safety work.
+      - name: Build Windows NSIS installer
+        working-directory: applications/mrs-explorer
+        run: npm run tauri -- build --bundles nsis
+      - name: Smoke-test application startup
+        shell: pwsh
+        run: |
+          $app = Resolve-Path "applications/mrs-explorer/src-tauri/target/release/mrs-explorer.exe"
+          $process = Start-Process -FilePath $app.Path -PassThru
+          Start-Sleep -Seconds 8
+          $process.Refresh()
+          if ($process.HasExited) {
+            throw "MRS Explorer exited during the startup smoke test (exit code: $($process.ExitCode))."
+          }
+          Stop-Process -Id $process.Id -Force
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRS-Explorer-Windows-Installer
+          path: applications/mrs-explorer/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
