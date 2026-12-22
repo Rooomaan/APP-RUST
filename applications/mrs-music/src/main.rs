@@ -2,6 +2,9 @@ use eframe::egui;
 use rand::seq::SliceRandom;
 use rodio::{Decoder, OutputStream, Sink, Source};
 use serde::{Deserialize, Serialize};
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+use std::sync::mpsc::{self, Receiver, Sender};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     fs::{self, File},
     io::BufReader,
@@ -20,6 +23,9 @@ const MUTED: egui::Color32 = egui::Color32::from_rgb(139, 153, 169);
 struct Track {
     path: PathBuf,
     title: String,
+    #[serde(default)] artist: String,
+    #[serde(default)] album: String,
+    #[serde(default)] cover_path: Option<PathBuf>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -63,10 +69,28 @@ struct MrsMusic {
     view: View,
     save_path: Option<PathBuf>,
     last_save: String,
+    sort_mode: u8,
+    media_controls: Option<MediaControls>,
+    media_rx: Receiver<MediaControlEvent>,
 }
 
-impl Default for MrsMusic {
-    fn default() -> Self {
+impl MrsMusic {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let (media_tx, media_rx) = mpsc::channel();
+        #[cfg(target_os = "windows")]
+        let hwnd = cc.window_handle().ok().and_then(|h| match h.as_raw() {
+            RawWindowHandle::Win32(w) => Some(w.hwnd.get() as *mut std::ffi::c_void),
+            _ => None,
+        });
+        #[cfg(not(target_os = "windows"))]
+        let hwnd = None;
+        let mut media_controls = MediaControls::new(PlatformConfig {
+            dbus_name: "mrs_music", display_name: "MRS Music", hwnd,
+        }).ok();
+        if let Some(controls) = media_controls.as_mut() {
+            let tx = media_tx.clone();
+            let _ = controls.attach(move |event| { let _ = tx.send(event); });
+        }
         let save_path = dirs::data_dir().map(|p| p.join("MRS").join("Music").join("library.json"));
         let saved = save_path.as_ref().and_then(|p| fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str::<SavedData>(&s).ok()).unwrap_or_default();
@@ -89,11 +113,11 @@ impl Default for MrsMusic {
             view: View::Home,
             save_path,
             last_save: String::new(),
+            sort_mode: 0,
+            media_controls,
+            media_rx,
         }
     }
-}
-
-impl MrsMusic {
     fn save(&mut self) {
         let Some(path) = &self.save_path else { return };
         let data = SavedData {
@@ -116,9 +140,8 @@ impl MrsMusic {
         let mut added = 0;
         for path in paths {
             if is_audio(&path) && !self.tracks.iter().any(|t| t.path == path) {
-                let title = path.file_stem().and_then(|s| s.to_str())
-                    .unwrap_or("Sans titre").to_owned();
-                self.tracks.push(Track { path, title });
+                let (title, artist, album, cover_path) = read_audio_metadata(&path);
+                self.tracks.push(Track { path, title, artist, album, cover_path });
                 added += 1;
             }
         }
@@ -134,6 +157,25 @@ impl MrsMusic {
         let mut found = Vec::new();
         collect_audio(root, &mut found);
         self.add_files(found);
+    }
+
+    fn artist_for(&self, path: &Path) -> String {
+        self.tracks.iter().find(|t| t.path.as_path() == path).map(|t| t.artist.clone()).unwrap_or_default()
+    }
+
+    fn album_for(&self, path: &Path) -> String {
+        self.tracks.iter().find(|t| t.path.as_path() == path).map(|t| t.album.clone()).unwrap_or_default()
+    }
+
+    fn sync_media_metadata(&mut self) {
+        if let (Some(controls), Some(path)) = (self.media_controls.as_mut(), self.current.as_ref()) {
+            if let Some(track) = self.tracks.iter().find(|t| &t.path == path) {
+                let _ = controls.set_metadata(MediaMetadata {
+                    title: Some(&track.title), artist: Some(&track.artist), album: Some(&track.album),
+                    ..Default::default()
+                });
+            }
+        }
     }
 
     fn title_for(&self, path: &Path) -> String {
@@ -177,6 +219,7 @@ impl MrsMusic {
                 self.selected = Some(path.to_path_buf());
                 self.queue.retain(|queued| queued.as_path() != path);
                 self.status = format!("Lecture · {title}");
+                self.sync_media_metadata();
             }
             Err(error) => self.status = format!("Décodage impossible : {error}"),
         }
@@ -186,9 +229,11 @@ impl MrsMusic {
         if let Some(sink) = &self.sink {
             if sink.is_paused() {
                 sink.play();
+                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Playing); }
                 self.status = "Lecture en cours".into();
             } else {
                 sink.pause();
+                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Paused); }
                 self.status = "Lecture en pause".into();
             }
         } else if let Some(path) = self.selected.clone() {
@@ -196,6 +241,31 @@ impl MrsMusic {
         } else if let Some(track) = self.tracks.first() {
             let path = track.path.clone();
             self.play_path(&path);
+        }
+    }
+
+    fn move_queue(&mut self, index: usize, delta: isize) {
+        let target = index as isize + delta;
+        if target >= 0 && (target as usize) < self.queue.len() {
+            self.queue.swap(index, target as usize);
+        }
+    }
+
+    fn handle_media_events(&mut self) {
+        while let Ok(event) = self.media_rx.try_recv() {
+            match event {
+                MediaControlEvent::Play => { if let Some(s) = &self.sink { s.play(); } else { self.toggle_play(); } },
+                MediaControlEvent::Pause => { if let Some(s) = &self.sink { s.pause(); } },
+                MediaControlEvent::Toggle => self.toggle_play(),
+                MediaControlEvent::Next => self.next(),
+                MediaControlEvent::Previous => self.previous(),
+                MediaControlEvent::Stop => { if let Some(s) = &self.sink { s.stop(); } },
+                _ => {}
+            }
+        }
+        if let Some(c) = self.media_controls.as_mut() {
+            let state = if self.is_playing() { MediaPlayback::Playing } else { MediaPlayback::Paused };
+            let _ = c.set_playback(state);
         }
     }
 
@@ -312,9 +382,50 @@ impl MrsMusic {
             _ => self.tracks.iter().map(|t| t.path.clone()).collect(),
         };
         paths.retain(|p| self.tracks.iter().any(|t| &t.path == p)
-            && self.title_for(p).to_lowercase().contains(&query));
+            && {
+                self.title_for(p).to_lowercase().contains(&query)
+                    || self.artist_for(p).to_lowercase().contains(&query)
+                    || self.album_for(p).to_lowercase().contains(&query)
+            });
+        let tracks = &self.tracks;
+        paths.sort_by(|a, b| {
+            let ta = tracks.iter().find(|t| &t.path == a);
+            let tb = tracks.iter().find(|t| &t.path == b);
+            match self.sort_mode {
+                1 => ta.map(|t| t.artist.to_lowercase()).cmp(&tb.map(|t| t.artist.to_lowercase())),
+                2 => ta.map(|t| t.album.to_lowercase()).cmp(&tb.map(|t| t.album.to_lowercase())),
+                3 => a.file_name().cmp(&b.file_name()),
+                4 => a.cmp(b),
+                _ => ta.map(|t| t.title.to_lowercase()).cmp(&tb.map(|t| t.title.to_lowercase())),
+            }
+        });
         paths
     }
+}
+
+fn read_audio_metadata(path: &Path) -> (String, String, String, Option<PathBuf>) {
+    use lofty::prelude::*;
+    let fallback = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sans titre").to_owned();
+    let Ok(tagged) = lofty::probe::Probe::open(path).and_then(|p| p.read()) else {
+        return (fallback, String::new(), String::new(), None);
+    };
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return (fallback, String::new(), String::new(), None);
+    };
+    let title = tag.title().map(|s| s.to_string()).filter(|s| !s.trim().is_empty()).unwrap_or(fallback);
+    let artist = tag.artist().unwrap_or_default().to_string();
+    let album = tag.album().unwrap_or_default().to_string();
+    let cover_path = tag.pictures().first().and_then(|pic| {
+        let dir = dirs::cache_dir()?.join("MRS").join("Music").join("covers");
+        fs::create_dir_all(&dir).ok()?;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut hasher);
+        let dest = dir.join(format!("{:x}.img", hasher.finish()));
+        if !dest.exists() { fs::write(&dest, pic.data()).ok()?; }
+        Some(dest)
+    });
+    (title, artist, album, cover_path)
 }
 
 fn is_audio(path: &Path) -> bool {
@@ -360,6 +471,7 @@ fn time_label(seconds: f32) -> String {
 
 impl eframe::App for MrsMusic {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_media_events();
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = BG;
         visuals.window_fill = PANEL;
@@ -525,6 +637,13 @@ impl eframe::App for MrsMusic {
                             _ => "TA COLLECTION",
                         }).size(11.0).strong().color(MUTED));
                         ui.label(egui::RichText::new(format!("·  {} morceau(x)", visible.len())).size(10.0).color(MUTED));
+                        egui::ComboBox::from_id_source("sort_mode")
+                            .selected_text(match self.sort_mode { 1 => "Artiste", 2 => "Album", 3 => "Nom de fichier", 4 => "Chemin", _ => "Titre" })
+                            .show_ui(ui, |ui| {
+                                for (value, label) in [(0, "Titre"), (1, "Artiste"), (2, "Album"), (3, "Nom de fichier"), (4, "Chemin")] {
+                                    ui.selectable_value(&mut self.sort_mode, value, label);
+                                }
+                            });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("＋ Playlist").clicked() {
                                 self.playlist_name = "Nouvelle playlist".into();
@@ -551,6 +670,8 @@ impl eframe::App for MrsMusic {
                         .show(ui, |ui| {
                             for (row, path) in visible.iter().enumerate() {
                                 let title = self.title_for(path);
+                                let artist = self.artist_for(path);
+                                let album = self.album_for(path);
                                 let active = self.current.as_ref() == Some(path);
                                 let selected = self.selected.as_ref() == Some(path);
                                 let liked = self.is_liked(path);
@@ -568,6 +689,11 @@ impl eframe::App for MrsMusic {
                                         self.selected = Some(path.clone());
                                         self.play_path(path);
                                     }
+                                    ui.vertical(|ui| {
+                                        if !artist.is_empty() || !album.is_empty() {
+                                            ui.label(egui::RichText::new(format!("{}  ·  {}", if artist.is_empty() { "Artiste inconnu" } else { &artist }, if album.is_empty() { "Album inconnu" } else { &album })).size(9.0).color(MUTED));
+                                        }
+                                    });
                                     ui.label(egui::RichText::new(path.extension().and_then(|s| s.to_str())
                                         .unwrap_or("AUDIO").to_uppercase()).size(9.0).color(MUTED));
                                     if ui.small_button(if liked { "♥" } else { "♡" }).clicked() {
@@ -587,6 +713,10 @@ impl eframe::App for MrsMusic {
                                                 }
                                             }
                                         });
+                                    }
+                                    if self.view == View::Queue {
+                                        if ui.small_button("↑").clicked() { self.move_queue(row, -1); }
+                                        if ui.small_button("↓").clicked() { self.move_queue(row, 1); }
                                     }
                                     if self.view == View::Queue || matches!(self.view, View::Playlist(_)) {
                                         if ui.small_button("×").on_hover_text("Retirer de cette liste").clicked() {
@@ -622,7 +752,10 @@ impl eframe::App for MrsMusic {
                     ui.add_space(3.0);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(title).strong().color(egui::Color32::from_rgb(235, 240, 244)));
-                        ui.label(egui::RichText::new("MRS MUSIC").size(9.0).color(MUTED));
+                        let artist = current.as_ref().map(|p| self.artist_for(p)).unwrap_or_default();
+                        let album = current.as_ref().map(|p| self.album_for(p)).unwrap_or_default();
+                        ui.label(egui::RichText::new(if artist.is_empty() { "MRS MUSIC" } else { &artist }).size(9.0).color(MUTED));
+                        if !album.is_empty() { ui.label(egui::RichText::new(album).size(8.0).color(MUTED)); }
                     });
                     ui.add_space(10.0);
                     if ui.small_button("⏮").clicked() { self.previous(); }
@@ -678,5 +811,5 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([820.0, 580.0]),
         ..Default::default()
     };
-    eframe::run_native("MRS Music", options, Box::new(|_cc| Ok(Box::new(MrsMusic::default()))))
+    eframe::run_native("MRS Music", options, Box::new(|cc| Ok(Box::new(MrsMusic::new(cc)))))
 }
