@@ -143,3 +143,19 @@
 .global-search-result-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#75859b;font-size:8px}
 .global-search-result em{flex-shrink:0;color:#8291a5;font-size:8px;font-style:normal}
 @media(max-width:620px){.search-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search-block-heading span,.search-results-heading span{display:none}}
+
+
+/* Universal inspector previews */
+.inspector-preview{width:100%;margin:13px 0 15px;overflow:hidden;border:1px solid #2b394b;border-radius:8px;background:#0a1018}
+.preview-image{display:block;width:100%;max-height:230px;object-fit:contain;background:#080d14}
+.preview-pdf{display:block;width:100%;height:330px;border:0;background:#f2f2f2}
+.preview-video{display:block;width:100%;max-height:220px;background:#05080c}
+.preview-audio{display:flex;flex-direction:column;align-items:center;gap:12px;padding:22px 10px}
+.preview-media-icon{width:48px;height:48px;display:grid;place-items:center;border:1px solid #3b4c62;border-radius:50%;background:#1b2838;color:var(--accent);font-size:23px}
+.preview-audio audio{width:100%;height:34px}
+.preview-code{max-height:310px;overflow:auto;margin:0;padding:11px;color:#c5d3e5;background:#0b121b;font:8px/1.6 "Cascadia Code","Consolas",monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.preview-state{min-height:84px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;padding:14px;color:#8191a7;text-align:center;font-size:9px;line-height:1.55;overflow-wrap:anywhere}
+.preview-state b{color:#c3cedd;font-size:10px}
+.preview-failure{color:#e59ba2}
+.preview-spinner{width:17px;height:17px;border:2px solid #334358;border-top-color:var(--accent);border-radius:50%;animation:preview-spin .75s linear infinite}
+@keyframes preview-spin{to{transform:rotate(360deg)}}
