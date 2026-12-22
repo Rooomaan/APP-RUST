@@ -35,3 +35,5 @@ jobs:
             git commit -m "style(mrs-explorer): format Rust source"
             git push
           }
+
+# Branch-local formatter for Rust source.
