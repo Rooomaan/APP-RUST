@@ -187,7 +187,7 @@
     if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();}
     if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();}
     if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();}
-    if(e.key==="Escape"){filter="";settingsOpen=false;addressEditing=false;selected="";}
+    if(e.key==="Escape"){filter="";settingsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();}
     if(e.key==="/"&&!typing){e.preventDefault();document.getElementById("search-input")?.focus();}
     if(!typing&&e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);}
     if(!typing&&e.key==="ArrowUp"){e.preventDefault();moveSelection(-1,e.shiftKey);}
@@ -306,7 +306,7 @@
       </div>
 
       <div class="summary-strip">
-        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div>{#if selectedCount}<span class="selection-count">{selectedCount} sélectionné(s)</span><button class="clear-selection" onclick={()=>{selectedPaths=new Set();selected="";}}>Effacer</button>{/if}<i></i>
+        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div>{#if selectedCount}<span class="selection-count">{selectedCount} sélectionné(s)</span><button class="clear-selection" onclick={copySelectedPaths}>Copier chemins</button><button class="clear-selection" onclick={()=>{selectedPaths=new Set();selected="";}}>Effacer</button>{/if}<i></i>
         <div class="summary-item"><b>{foldersCount}</b><span>dossiers</span></div><i></i>
         <div class="summary-item"><b>{filesCount}</b><span>fichiers</span></div>
         {#if filter}<span class="filter-state">Filtre actif : {filter}</span>{/if}
