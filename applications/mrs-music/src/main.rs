@@ -225,7 +225,7 @@ impl eframe::App for MrsMusic {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("M").size(23.0).strong().color(ACCENT));
-                    ui.label(egui::RichText::new("MRS MUSIC").size(16.0).strong().letter_spacing(1.4));
+                    ui.label(egui::RichText::new("MRS MUSIC").size(16.0).strong().extra_letter_spacing(1.4));
                     ui.add_space(12.0);
                     ui.label(egui::RichText::new("YOUR SOUND. YOUR SPACE.").size(9.0).color(MUTED).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
