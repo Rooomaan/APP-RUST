@@ -24,6 +24,12 @@
   let sortBy = $state<SortKey>("name");
   let ascending = $state(true);
   let detailsOpen = $state(true);
+  let detailsWidth = $state(252);
+  let detailsResizing = $state(false);
+  let detailsResizeOriginX = 0;
+  let detailsResizeOriginWidth = 252;
+  let customPresets = $state<{id:string;name:string;tree:boolean;details:boolean;split:boolean;view:"list"|"grid";density:Density;accent:string;treeWidth:number;detailsWidth:number}[]>([]);
+  let shortcutsOpen = $state(false);
   let treeOpen = $state(true);
   let splitOpen = $state(false);
   let secondaryPath = $state("");
@@ -174,8 +180,53 @@
     if(activeTab===id)switchTab(next[Math.max(0,index-1)]);
   }
   function applyPreset(id:string){
-    const p=presets.find(x=>x.id===id);if(!p)return;
-    treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;showHidden=p.hidden;settingsOpen=false;refresh();
+    const p=presets.find(x=>x.id===id)??customPresets.find(x=>x.id===id);if(!p)return;
+    treeOpen=p.tree;detailsOpen=p.details;view=p.view;density=p.density;accent=p.accent??accent;treeWidth=p.treeWidth??treeWidth;detailsWidth=p.detailsWidth??detailsWidth;
+    if("split" in p)splitOpen=p.split;
+    if("hidden" in p)showHidden=p.hidden;
+    settingsOpen=false;refresh();
+  }
+  function savePreset(){
+    const name=prompt("Nom de cette disposition :")?.trim();if(!name)return;
+    const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,view,density,accent,treeWidth,detailsWidth};
+    customPresets=[...customPresets,preset];
+  }
+  function startDetailsResize(e:PointerEvent){e.preventDefault();detailsResizing=true;detailsResizeOriginX=e.clientX;detailsResizeOriginWidth=detailsWidth;}
+  function resizeDetails(e:PointerEvent){if(!detailsResizing)return;detailsWidth=Math.max(190,Math.min(420,detailsResizeOriginWidth+detailsResizeOriginX-e.clientX));}
+  function stopDetailsResize(){detailsResizing=false;}
+  function onAuxClick(e:MouseEvent){
+    if(e.button===3){e.preventDefault();goBack();}
+    else if(e.button===4){e.preventDefault();goForward();}
+  }
+  function focusSearch(){document.getElementById("search-input")?.focus();}
+  function onKeydown(e:KeyboardEvent){
+    const target=e.target;
+    const typing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target instanceof HTMLSelectElement;
+    const mod=e.ctrlKey||e.metaKey;
+    const key=e.key.toLowerCase();
+    if(mod&&key==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());return;}
+    if(mod&&key==="r"||e.key==="F5"){e.preventDefault();refresh();return;}
+    if(mod&&key==="t"){e.preventDefault();openTab();return;}
+    if(mod&&e.shiftKey&&key==="p"){e.preventDefault();toggleSplitPane();return;}
+    if(mod&&key==="w"){e.preventDefault();closeTab(activeTab);return;}
+    if(mod&&key==="e"||mod&&key==="f"||e.key==="F3"){e.preventDefault();focusSearch();return;}
+    if(mod&&e.key==="Tab"){e.preventDefault();const i=tabs.findIndex(t=>t.id===activeTab);const step=e.shiftKey?-1:1;switchTab(tabs[(i+step+tabs.length)%tabs.length]);return;}
+    if(mod&&/^[1-9]$/.test(e.key)){const tab=tabs[Number(e.key)-1];if(tab){e.preventDefault();switchTab(tab);}return;}
+    if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();return;}
+    if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();return;}
+    if(e.altKey&&e.key==="ArrowUp"){e.preventDefault();goUp();return;}
+    if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();return;}
+    if(e.key==="Escape"){filter="";settingsOpen=false;shortcutsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();return;}
+    if(e.key==="/"&&!typing){e.preventDefault();focusSearch();return;}
+    if(typing)return;
+    if(e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);return;}
+    if(e.key==="ArrowUp"){e.preventDefault();moveSelection(-1,e.shiftKey);return;}
+    if(mod&&key==="a"){e.preventDefault();selectAll();return;}
+    if(mod&&key==="c"){e.preventDefault();copySelectedPaths();return;}
+    if(e.key==="Enter"&&selectedEntry?.isDir){e.preventDefault();navigate(selectedEntry.path);return;}
+    if(e.key==="Home"&&visibleEntries.length){e.preventDefault();selectEntry(visibleEntries[0]);return;}
+    if(e.key==="End"&&visibleEntries.length){e.preventDefault();selectEntry(visibleEntries.at(-1)!);return;}
+    if(e.key==="Delete"&&selectedCount){e.preventDefault();error="La suppression sera disponible avec le moteur d'opérations de fichiers.";}
   }
   function toggleSort(key:SortKey){if(sortBy===key)ascending=!ascending;else{sortBy=key;ascending=true;}}
   function startTreeResize(e:PointerEvent){e.preventDefault();treeResizing=true;resizeOriginX=e.clientX;resizeOriginWidth=treeWidth;}
@@ -206,7 +257,7 @@
         const s=JSON.parse(saved);
         treeOpen=s.treeOpen??true;detailsOpen=s.detailsOpen??true;view=s.view??"list";
         density=s.density??(s.compact?"compact":"comfortable");accent=s.accent??"blue";
-        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));
+        showHidden=s.showHidden??false;favorites=s.favorites??[];treeWidth=Math.max(180,Math.min(420,s.treeWidth??238));detailsWidth=Math.max(190,Math.min(420,s.detailsWidth??252));customPresets=s.customPresets??[];
       }
     }catch{}
     try{
@@ -215,7 +266,7 @@
     }catch(e){error=String(e);}
   }
   $effect(()=>{
-    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,view,density,accent,showHidden,favorites}));
+    localStorage.setItem("mrs-explorer-settings",JSON.stringify({treeOpen,treeWidth,detailsOpen,detailsWidth,view,density,accent,showHidden,favorites,customPresets}));
   });
   function onKeydown(e:KeyboardEvent){
     const target=e.target;
@@ -255,7 +306,7 @@
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
-<svelte:window onkeydown={onKeydown} onpointermove={resizeTree} onpointerup={stopTreeResize}/>
+<svelte:window onkeydown={onKeydown} onauxclick={onAuxClick} onpointermove={(e)=>{resizeTree(e);resizeDetails(e);}} onpointerup={()=>{stopTreeResize();stopDetailsResize();}}/>
 
 <div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
@@ -266,6 +317,7 @@
       <button class="tool-button" class:active={splitOpen} title="Double panneau · Ctrl+Maj+P" onclick={toggleSplitPane}>◫</button>
       <button class="tool-button" class:active={detailsOpen} title="Inspecteur" onclick={()=>detailsOpen=!detailsOpen}>▤</button>
       <button class="tool-button" class:active={settingsOpen} title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
+      <button class="tool-button" class:active={shortcutsOpen} title="Raccourcis clavier" onclick={()=>shortcutsOpen=!shortcutsOpen}>⌨</button>
     </div>
   </header>
 
@@ -415,7 +467,8 @@
     {/if}
 
     {#if detailsOpen}
-      <aside class="details-sidebar">
+      <div class="details-resize-handle" class:dragging={detailsResizing} role="separator" aria-label="Redimensionner l’inspecteur" aria-orientation="vertical" onpointerdown={startDetailsResize} ondblclick={()=>detailsWidth=252}></div>
+      <aside class="details-sidebar" style="width:{detailsWidth}px">
         <div class="pane-heading"><span>INSPECTEUR</span><button class="subtle-button" onclick={()=>detailsOpen=false}>›</button></div>
         {#if selectedEntry}
           <div class="inspector-content">
@@ -438,12 +491,25 @@
     {/if}
   </div>
 
+  {#if shortcutsOpen}
+    <div class="settings-backdrop" onclick={()=>shortcutsOpen=false}></div>
+    <section class="settings-panel shortcut-panel">
+      <div class="settings-title"><div><div class="eyebrow">PRODUCTIVITÉ</div><h2>Raccourcis clavier</h2></div><button class="subtle-button" onclick={()=>shortcutsOpen=false}>×</button></div>
+      <div class="shortcut-list">
+        {#each [["Alt + ←","Précédent"],["Alt + →","Suivant"],["Alt + ↑","Dossier parent"],["Bouton souris arrière","Précédent"],["Bouton souris avant","Suivant"],["Ctrl + L","Barre d’adresse"],["Ctrl + E / Ctrl + F / F3","Recherche dans le dossier"],["F5 / Ctrl + R","Actualiser"],["Ctrl + T","Nouvel onglet"],["Ctrl + W","Fermer l’onglet"],["Ctrl + Tab","Onglet suivant"],["Ctrl + Maj + Tab","Onglet précédent"],["Ctrl + 1 à 9","Activer un onglet"],["Ctrl + Maj + P","Double panneau"],["Ctrl + A","Tout sélectionner"],["Ctrl + C","Copier les chemins sélectionnés"],["↑ / ↓","Déplacer la sélection"],["Maj + ↑ / ↓","Étendre la sélection"],["Entrée","Ouvrir le dossier sélectionné"],["Échap","Effacer / fermer"] ] as item}
+          <div class="shortcut-row"><kbd>{item[0]}</kbd><span>{item[1]}</span></div>
+        {/each}
+      </div>
+      <div class="settings-note">Les commandes de gestion de fichiers (renommer, supprimer, copier/coller les fichiers) seront activées avec le moteur d’opérations.</div>
+    </section>
+  {/if}
   {#if settingsOpen}
     <div class="settings-backdrop" onclick={()=>settingsOpen=false}></div>
     <section class="settings-panel">
       <div class="settings-title"><div><div class="eyebrow">ESPACE DE TRAVAIL</div><h2>Personnalisation</h2></div><button class="subtle-button" onclick={()=>settingsOpen=false}>×</button></div>
       <div class="settings-section"><label>PRÉRÉGLAGES DE DISPOSITION</label><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.description}</span></button>{/each}</div></div>
-      <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span class:toggle-on={treeOpen} class="toggle">{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span class:toggle-on={detailsOpen} class="toggle">{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
+      <div class="settings-section"><label>DISPOSITIONS PERSONNALISÉES</label><button class="setting-row" onclick={savePreset}><span>Enregistrer la disposition actuelle</span><span class="toggle toggle-on">＋ AJOUTER</span></button>{#each customPresets as preset}<button class="setting-row" onclick={()=>applyPreset(preset.id)}><span>{preset.name}</span><span class="toggle">CHARGER</span></button>{/each}</div>
+      <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span class:toggle-on={treeOpen} class="toggle">{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span class:toggle-on={detailsOpen} class="toggle">{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={toggleSplitPane}><span>Double panneau</span><span class:toggle-on={splitOpen} class="toggle">{splitOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
       <div class="settings-section"><label>DENSITÉ</label><div class="segmented">{#each ["comfortable","compact","dense"] as d}<button class:active={density===d} onclick={()=>density=d as Density}>{d==="comfortable"?"Aérée":d==="compact"?"Compacte":"Dense"}</button>{/each}</div></div>
       <div class="settings-section"><label>COULEUR D'ACCENT</label><div class="accent-options">{#each ["blue","violet","green","amber"] as color}<button class:chosen={accent===color} class="accent" class:blue={color==="blue"} class:violet={color==="violet"} class:green={color==="green"} class:amber={color==="amber"} onclick={()=>accent=color} aria-label={color}></button>{/each}</div></div>
       <div class="settings-note">Les préférences sont enregistrées automatiquement sur cet ordinateur.</div>
