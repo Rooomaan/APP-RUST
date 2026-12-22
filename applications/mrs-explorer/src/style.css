@@ -289,3 +289,10 @@ button:focus-visible,input:focus-visible,[role=button]:focus-visible{outline:2px
   .more-actions-menu{animation:none}
   .action-button,.grid-card,.file-row{transition:none}
 }
+
+
+.address-favorite{width:26px;height:25px;flex-shrink:0;border:0;border-radius:5px;background:transparent;color:#7f8da2;font-size:15px;cursor:pointer}
+.address-favorite:hover,.address-favorite.active{background:var(--accent-soft);color:var(--accent)}
+.search-clear{width:21px;height:21px;flex-shrink:0;border:0;border-radius:4px;background:transparent;color:#8291a5;font-size:15px;cursor:pointer}
+.search-clear:hover{background:#2b394b;color:#f2f6fc}
+.searchbox input{min-width:0}
