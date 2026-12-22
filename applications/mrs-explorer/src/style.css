@@ -39,3 +39,15 @@
 .secondary-footer button{flex-shrink:0;padding:4px 6px;border:1px solid #34465a;border-radius:4px;background:#172231;color:#aebbd0;font-size:7px;cursor:pointer}
 .secondary-footer button:disabled{opacity:.3;cursor:default}
 @media(max-width:1100px){.secondary-workspace{min-width:220px}}
+
+.details-sidebar{flex:0 0 auto;min-width:190px;max-width:420px}
+.details-resize-handle{position:relative;z-index:2;flex:0 0 5px;width:5px;margin-left:-2px;margin-right:-3px;cursor:col-resize;touch-action:none}
+.details-resize-handle:after{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;background:transparent;transition:background .15s,width .15s}
+.details-resize-handle:hover:after,.details-resize-handle.dragging:after{left:1px;width:3px;background:var(--accent);box-shadow:0 0 10px var(--accent-soft)}
+.app-shell:has(.details-resize-handle.dragging){cursor:col-resize;user-select:none}
+.shortcut-panel{width:390px}
+.shortcut-list{display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 260px);overflow:auto;padding:2px 0}
+.shortcut-row{min-height:29px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:3px 6px;border-bottom:1px solid #253140}
+.shortcut-row kbd{flex-shrink:0;padding:3px 6px;border:1px solid #3a485b;border-radius:4px;background:#202c3c;color:#c5d1e1;font:8px "Segoe UI",sans-serif}
+.shortcut-row span{color:#aab8ca;font-size:9px;text-align:right}
+@media(max-width:980px){.details-resize-handle{display:none}}
