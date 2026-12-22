@@ -440,25 +440,6 @@
     event.preventDefault();selectEntry(entry,event);
     contextMenu={x:Math.min(event.clientX,window.innerWidth-260),y:Math.min(event.clientY,window.innerHeight-220),path:entry.path};
   }
-  function toggleExtension(id:string){
-    extensionPacks=extensionPacks.map(pack=>pack.id===id?{...pack,enabled:!pack.enabled}:pack);
-  }
-  function addExtensionCommand(){
-    const name=extensionCommandName.trim();
-    if(!name){error="Donne un nom à la commande.";return;}
-    const packName=extensionName.trim()||"Mes commandes";
-    let pack=extensionPacks.find(p=>p.id==="user-commands");
-    if(!pack){pack={id:"user-commands",name:packName,description:"Commandes personnalisées créées dans MRS Explorer.",enabled:true,commands:[]};extensionPacks=[...extensionPacks,pack];}
-    extensionPacks=extensionPacks.map(p=>p.id==="user-commands"?{...p,name:packName,commands:[...p.commands,{id:"cmd-"+Date.now(),name,action:extensionAction}]}:p);
-    extensionCommandName="";
-  }
-  function removeExtensionCommand(id:string){
-    extensionPacks=extensionPacks.map(p=>({...p,commands:p.commands.filter(c=>c.id!==id)})).filter(p=>p.builtIn||p.commands.length>0);
-  }
-  function runExtensionCommand(command:ExtensionCommand){
-    runExtensionAction(command.action);
-    extensionsOpen=false;
-  }
   function savePreset(){
     const name=prompt("Nom de cette disposition :")?.trim();if(!name)return;
     const preset={id:"custom-"+Date.now(),name,tree:treeOpen,details:detailsOpen,split:splitOpen,hidden:showHidden,view,density,accent,treeWidth,detailsWidth,secondaryWidth};
