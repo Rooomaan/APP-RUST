@@ -296,3 +296,11 @@ button:focus-visible,input:focus-visible,[role=button]:focus-visible{outline:2px
 .search-clear{width:21px;height:21px;flex-shrink:0;border:0;border-radius:4px;background:transparent;color:#8291a5;font-size:15px;cursor:pointer}
 .search-clear:hover{background:#2b394b;color:#f2f6fc}
 .searchbox input{min-width:0}
+
+
+@media(max-width:1080px){
+  .heading-actions{overflow:visible;flex-wrap:wrap;justify-content:flex-end;align-content:flex-end}
+  .primary-actions{flex-wrap:wrap;justify-content:flex-end}
+  .workspace-heading{align-items:flex-end}
+  .more-actions-menu{z-index:12}
+}
