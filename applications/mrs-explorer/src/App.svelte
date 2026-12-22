@@ -585,6 +585,7 @@
     if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();return;}
     if(e.altKey&&e.key==="ArrowRight"){e.preventDefault();goForward();return;}
     if(e.altKey&&e.key==="ArrowUp"){e.preventDefault();goUp();return;}
+    if(e.altKey&&key==="h"){e.preventDefault();showHidden=!showHidden;refresh();return;}
     if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();return;}
     if(e.key==="Escape"){if(moreActionsOpen){moreActionsOpen=false;return;}filter="";settingsOpen=false;shortcutsOpen=false;addressEditing=false;selected="";selectedPaths=new Set();return;}
     if(e.key==="/"&&!typing){e.preventDefault();focusSearch();return;}
@@ -700,7 +701,7 @@
 </script>
 
 <svelte:head><title>MRS Explorer</title><meta name="theme-color" content="#10141b"/></svelte:head>
-<svelte:window onkeydown={onKeydown} onauxclick={onAuxClick} onpointermove={(e)=>{resizeTree(e);resizeDetails(e);resizeSecondary(e);}} onpointerup={()=>{stopTreeResize();stopDetailsResize();stopSecondaryResize();}}/>
+<svelte:window onkeydown={onKeydown} onauxclick={onAuxClick} onpointerdown={(e)=>{if(!(e.target instanceof Element)||!e.target.closest(".secondary-actions-wrap"))moreActionsOpen=false;}} onpointermove={(e)=>{resizeTree(e);resizeDetails(e);resizeSecondary(e);}} onpointerup={()=>{stopTreeResize();stopDetailsResize();stopSecondaryResize();}}/>
 
 <div class="app-shell" data-accent={accent} data-density={density}>
   <header class="appbar">
