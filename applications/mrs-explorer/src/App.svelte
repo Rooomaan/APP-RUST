@@ -14,6 +14,7 @@
   type RecycleEntry = {id:string;name:string;originalPath:string;deletedAt:number};
   type SearchResult = {name:string;path:string;isDir:boolean;size:number;modified:number;extension:string};
   type IndexProgress = {scanned:number;roots:number;currentPath:string;errors:number;phase:string};
+  type PreviewResult = {kind:string;mime:string;content:string;size:number;truncated:boolean;message:string};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
   let currentPath = $state("");
@@ -92,6 +93,10 @@
   let searchResults = $state<SearchResult[]>([]);
   let searchPerformed = $state(false);
   let indexUnlisten:(()=>void)|undefined;
+  let previewData = $state<PreviewResult|null>(null);
+  let previewLoading = $state(false);
+  let previewError = $state("");
+  let previewRequest = 0;
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
   let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
@@ -164,6 +169,17 @@
     }
   }
   function matches(e:Entry){return !filter||e.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase());}
+  async function loadPreview(path:string){
+    const request=++previewRequest;previewLoading=true;previewError="";previewData=null;
+    try{const result=await invoke<PreviewResult>("preview_file",{path});if(request===previewRequest)previewData=result;}
+    catch(e){if(request===previewRequest)previewError=String(e);}
+    finally{if(request===previewRequest)previewLoading=false;}
+  }
+  $effect(()=>{
+    const entry=selectedEntry;
+    if(!entry||entry.isDir){previewRequest++;previewData=null;previewLoading=false;previewError="";return;}
+    void loadPreview(entry.path);
+  });
   function selectEntry(entry:Entry,event?:MouseEvent){
     const visible=visibleEntries;
     if(event?.shiftKey&&selectionAnchor){
@@ -686,6 +702,19 @@
           <div class="inspector-content">
             <div class="preview-tile" class:folder={selectedEntry.isDir}>{selectedEntry.isDir?"▰":fileGlyph(selectedEntry.name)}</div>
             <div class="inspector-name">{selectedEntry.name}</div><div class="inspector-kind">{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</div>
+            {#if !selectedEntry.isDir}
+              <div class="inspector-preview" aria-live="polite">
+                {#if previewLoading}<div class="preview-state"><span class="preview-spinner"></span><span>Chargement de l’aperçu…</span></div>
+                {:else if previewError}<div class="preview-state preview-failure">{previewError}</div>
+                {:else if previewData?.kind==="image"}<img class="preview-image" src={"data:"+previewData.mime+";base64,"+previewData.content} alt={"Aperçu de "+selectedEntry.name}/>
+                {:else if previewData?.kind==="pdf"}<iframe class="preview-pdf" src={"data:application/pdf;base64,"+previewData.content} title={"Aperçu PDF : "+selectedEntry.name}></iframe>
+                {:else if previewData?.kind==="video"}<video class="preview-video" controls preload="metadata"><source src={"data:"+previewData.mime+";base64,"+previewData.content} type={previewData.mime}/></video>
+                {:else if previewData?.kind==="audio"}<div class="preview-audio"><div class="preview-media-icon">♫</div><audio controls preload="metadata"><source src={"data:"+previewData.mime+";base64,"+previewData.content} type={previewData.mime}/></audio></div>
+                {:else if previewData?.kind==="text"}<pre class="preview-code">{previewData.content}</pre>
+                {:else if previewData}<div class="preview-state"><b>Aperçu indisponible</b><span>{previewData.message}</span></div>
+                {:else}<div class="preview-state">Aucun aperçu disponible.</div>{/if}
+              </div>
+            {/if}
             <div class="inspector-divider"></div>
             <div class="detail-group"><label>EMPLACEMENT</label><p>{selectedEntry.path}</p></div>
             <div class="detail-group"><label>TYPE</label><p>{selectedEntry.isDir?"Dossier":fileType(selectedEntry.name)}</p></div>
