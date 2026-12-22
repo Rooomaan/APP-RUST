@@ -3,7 +3,7 @@ use rand::seq::SliceRandom;
 use rodio::{Decoder, OutputStream, Sink, Source};
 use serde::{Deserialize, Serialize};
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     fs::{self, File},
@@ -233,11 +233,11 @@ impl MrsMusic {
         if let Some(sink) = &self.sink {
             if sink.is_paused() {
                 sink.play();
-                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Playing); }
+                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Playing { progress: None }); }
                 self.status = "Lecture en cours".into();
             } else {
                 sink.pause();
-                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Paused); }
+                if let Some(c) = self.media_controls.as_mut() { let _ = c.set_playback(MediaPlayback::Paused { progress: None }); }
                 self.status = "Lecture en pause".into();
             }
         } else if let Some(path) = self.selected.clone() {
@@ -268,7 +268,7 @@ impl MrsMusic {
             }
         }
         if let Some(c) = self.media_controls.as_mut() {
-            let state = if self.is_playing() { MediaPlayback::Playing } else { MediaPlayback::Paused };
+            let state = if self.is_playing() { MediaPlayback::Playing { progress: None } } else { MediaPlayback::Paused { progress: None } };
             let _ = c.set_playback(state);
         }
     }
@@ -392,7 +392,7 @@ impl MrsMusic {
                     || self.album_for(p).to_lowercase().contains(&query)
             });
         let tracks = &self.tracks;
-        paths.sort_by(|a, b| {
+        if self.view != View::Queue { paths.sort_by(|a, b| {
             let ta = tracks.iter().find(|t| &t.path == a);
             let tb = tracks.iter().find(|t| &t.path == b);
             match self.sort_mode {
@@ -402,7 +402,7 @@ impl MrsMusic {
                 4 => a.cmp(b),
                 _ => ta.map(|t| t.title.to_lowercase()).cmp(&tb.map(|t| t.title.to_lowercase())),
             }
-        });
+        }); }
         paths
     }
 }
@@ -699,7 +699,7 @@ impl eframe::App for MrsMusic {
                                             .color(if active { ACCENT } else { egui::Color32::from_rgb(225, 232, 238) }))
                                             .fill(if selected { egui::Color32::from_rgb(35, 54, 53) } else { egui::Color32::TRANSPARENT })
                                             .stroke(egui::Stroke::NONE).corner_radius(egui::CornerRadius::same(8))
-                                            .horizontal_align(egui::Align::LEFT)).clicked() {
+                                            ).clicked() {
                                         self.selected = Some(path.clone());
                                         self.play_path(path);
                                     }
