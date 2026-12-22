@@ -267,8 +267,8 @@ impl MrsMusic {
                 _ => {}
             }
         }
+        let state = if self.is_playing() { MediaPlayback::Playing { progress: None } } else { MediaPlayback::Paused { progress: None } };
         if let Some(c) = self.media_controls.as_mut() {
-            let state = if self.is_playing() { MediaPlayback::Playing { progress: None } } else { MediaPlayback::Paused { progress: None } };
             let _ = c.set_playback(state);
         }
     }
