@@ -1,0 +1,44 @@
+name: MRS Music (Windows)
+
+on:
+  push:
+    branches: [main-app]
+    paths:
+      - "applications/mrs-music/**"
+      - ".github/workflows/mrs-music.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: applications/mrs-music
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: applications/mrs-music
+
+      - name: Check
+        run: cargo check --locked
+        continue-on-error: true
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v6
+        with:
+          name: MRS-Music-Windows
+          path: applications/mrs-music/target/release/mrs-music.exe
+          if-no-files-found: error
