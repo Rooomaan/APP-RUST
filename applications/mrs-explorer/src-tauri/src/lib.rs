@@ -262,7 +262,7 @@ fn move_path(source: String, destination_dir: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegistry>, id: String, source: String, destination_dir: String, mode: String) -> Result<String, String> {
+async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegistry>, id: String, source: String, destination_dir: String, mode: String, conflict_action: String, destination_name: Option<String>) -> Result<String, String> {
     let source = PathBuf::from(source).canonicalize().map_err(|e| e.to_string())?;
     let destination_dir = PathBuf::from(destination_dir).canonicalize().map_err(|e| e.to_string())?;
     if !destination_dir.is_dir() { return Err("La destination n'est pas un dossier.".into()); }
@@ -270,8 +270,26 @@ async fn transfer_path(app: tauri::AppHandle, registry: State<'_, TransferRegist
         return Err("Destination située dans le dossier source.".into());
     }
     let name = source.file_name().ok_or("Source invalide.")?;
-    let destination = destination_dir.join(name);
-    if destination.exists() { return Err(format!("La destination existe déjà : {}", destination.display())); }
+    let requested_name = destination_name.as_deref().map(validate_name).transpose()?.unwrap_or_else(|| name.to_string_lossy().to_string());
+    let mut destination = destination_dir.join(&requested_name);
+    if destination.exists() {
+        match conflict_action.as_str() {
+            "replace" => trash::delete(&destination).map_err(|e| format!("Impossible de déplacer l'ancien élément vers la corbeille : {e}"))?,
+            "rename" => {
+                let stem = Path::new(&requested_name).file_stem().and_then(|v| v.to_str()).unwrap_or("Élément");
+                let ext = Path::new(&requested_name).extension().and_then(|v| v.to_str());
+                let mut index = 2;
+                loop {
+                    let candidate_name = match ext { Some(ext) => format!("{stem} ({index}).{ext}"), None => format!("{stem} ({index})") };
+                    let candidate = destination_dir.join(candidate_name);
+                    if !candidate.exists() { destination = candidate; break; }
+                    index += 1;
+                    if index > 10_000 { return Err("Impossible de trouver un nom disponible.".into()); }
+                }
+            },
+            _ => return Err(format!("Conflit ignoré : {}", destination.display())),
+        }
+    }
     let control = Arc::new(TransferControl { cancelled: AtomicBool::new(false), paused: AtomicBool::new(false) });
     registry.0.lock().map_err(|_| "Registre de transferts indisponible.")?.insert(id.clone(), control.clone());
     let app_handle = app.clone();
