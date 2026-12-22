@@ -178,3 +178,19 @@
 .extension-remove{width:24px;padding:4px;color:#d9949b}
 .extension-input{width:100%;height:31px;margin-top:7px;padding:0 9px;border:1px solid #2e3b4d;border-radius:5px;outline:0;background:#0e1620;color:#d5deea;font:9px "Segoe UI",sans-serif}
 .extension-input:focus{border-color:var(--accent)}
+
+
+/* Command editor, contextual commands and extension portability */
+.extension-transfer{display:flex;gap:8px;align-items:center}
+.extension-transfer .extension-run{display:inline-flex;align-items:center;justify-content:center;min-height:29px}
+.extension-transfer label{cursor:pointer}
+.extension-field-label{display:block;margin-top:10px;color:#8291a6;font-size:8px;font-weight:700;letter-spacing:.8px}
+.extension-steps{display:flex;flex-direction:column;gap:4px;margin:6px 0;padding:7px;border:1px solid #2b394b;border-radius:6px;background:#0d151f}
+.extension-steps>div{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#b8c6d8;font-size:9px}
+.extension-command-meta{display:block;margin-top:3px;color:#74869d;font-size:7px}
+.context-dismiss{position:fixed;z-index:90;inset:0;background:transparent}
+.extension-context-menu{position:fixed;z-index:91;width:245px;max-height:70vh;overflow:auto;padding:6px;border:1px solid #3a4b60;border-radius:8px;background:#111a26;box-shadow:0 12px 38px #0009}
+.extension-context-heading{padding:5px 8px 7px;color:#73859d;font-size:8px;font-weight:700;letter-spacing:1px}
+.extension-context-menu button{display:block;width:100%;padding:8px;border:0;border-radius:5px;background:transparent;color:#cbd6e5;text-align:left;font-size:9px;cursor:pointer}
+.extension-context-menu button:hover{background:#243247;color:#fff}
+.extension-context-menu small{display:block;padding:9px;color:#8291a6;font-size:9px}
