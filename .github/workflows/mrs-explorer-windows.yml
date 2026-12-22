@@ -38,42 +38,23 @@ jobs:
         working-directory: applications/mrs-explorer
         run: npm install
 
-      - name: Generate default Windows application icon
+      - name: Generate valid Windows application icons
+        working-directory: applications/mrs-explorer
         shell: bash
         run: |
+          python -m pip install Pillow
           python - <<'PY'
-          from pathlib import Path
-          import struct
-
-          size = 32
-          pixels = bytearray()
-          for y in range(size - 1, -1, -1):
-              for x in range(size):
-                  # Dark background with a simple blue folder mark.
-                  color = (24, 31, 45, 255)
-                  if 6 <= x <= 25 and 11 <= y <= 24:
-                      color = (82, 156, 245, 255)
-                  if 8 <= x <= 17 and 8 <= y <= 12:
-                      color = (82, 156, 245, 255)
-                  if 8 <= x <= 23 and 14 <= y <= 21:
-                      color = (191, 219, 254, 255)
-                  if 9 <= x <= 22 and 15 <= y <= 20:
-                      color = (82, 156, 245, 255)
-                  r, g, b, a = color
-                  pixels.extend((b, g, r, a))
-
-          and_mask = bytes(128)
-          dib = struct.pack("<IIIHHIIIIII",
-              40, size, size * 2, 1, 32, 0, len(pixels),
-              0, 0, 0, 0
-          ) + pixels + and_mask
-          ico = struct.pack("<HHH", 0, 1, 1)
-          ico += struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(dib), 22)
-          out = Path("applications/mrs-explorer/src-tauri/icons/icon.ico")
-          out.parent.mkdir(parents=True, exist_ok=True)
-          out.write_bytes(ico)
-          print(f"Generated {out} ({out.stat().st_size} bytes)")
+          from PIL import Image, ImageDraw
+          image = Image.new("RGBA", (512, 512), (24, 31, 45, 255))
+          draw = ImageDraw.Draw(image)
+          draw.rounded_rectangle((70, 145, 442, 400), radius=42, fill=(82, 156, 245, 255))
+          draw.rounded_rectangle((95, 105, 265, 190), radius=30, fill=(82, 156, 245, 255))
+          draw.rounded_rectangle((115, 205, 405, 365), radius=24, fill=(191, 219, 254, 255))
+          draw.rounded_rectangle((135, 225, 385, 345), radius=18, fill=(82, 156, 245, 255))
+          image.save("icon-source.png")
           PY
+          npx tauri icon icon-source.png --output src-tauri/icons
+          test -s src-tauri/icons/icon.ico
 
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v0.5
