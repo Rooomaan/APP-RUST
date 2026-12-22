@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   quality-and-package:
@@ -33,6 +33,16 @@ jobs:
       - name: Generate Tauri icons from the committed source image
         working-directory: applications/mrs-explorer
         run: npm run tauri -- icon src-tauri/icons/app-icon.svg --output src-tauri/icons
+      - name: Commit generated Tauri icon assets
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add applications/mrs-explorer/src-tauri/icons
+          if (-not (git diff --cached --quiet)) {
+            git commit -m "build(mrs-explorer): commit generated Tauri icons"
+            git push origin HEAD:main-app
+          }
       - name: Rust formatting
         working-directory: applications/mrs-explorer/src-tauri
         run: cargo fmt --check
