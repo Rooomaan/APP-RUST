@@ -16,7 +16,7 @@
   type IndexProgress = {scanned:number;roots:number;currentPath:string;errors:number;phase:string};
   type PreviewResult = {kind:string;mime:string;content:string;size:number;truncated:boolean;message:string};
   type ExtensionAction = "copy-path"|"open-parent"|"search-current"|"toggle-hidden"|"toggle-inspector"|"toggle-split"|"refresh";
-  type ExtensionCommand = {id:string;name:string;action:ExtensionAction};
+  type ExtensionCommand = {id:string;name:string;action:ExtensionAction;steps?:ExtensionAction[];shortcut?:string;condition?:"any"|"file"|"folder";extensionFilter?:string};
   type ExtensionPack = {id:string;name:string;description:string;enabled:boolean;commands:ExtensionCommand[];builtIn?:boolean};
   type TransferProgress = {id:string;phase:string;currentFile:string;transferred:number;total:number;bytesPerSecond:number;percent:number;elapsedMs:number};
 
@@ -104,6 +104,11 @@
   let extensionName = $state("");
   let extensionAction = $state<ExtensionAction>("copy-path");
   let extensionCommandName = $state("");
+  let extensionSteps = $state<ExtensionAction[]>([]);
+  let extensionShortcut = $state("");
+  let extensionCondition = $state<"any"|"file"|"folder">("any");
+  let extensionFilter = $state("");
+  let contextMenu = $state<{x:number;y:number;path:string}|null>(null);
   let extensionPacks = $state<ExtensionPack[]>([
     {id:"core-tools",name:"Outils essentiels",description:"Raccourcis pratiques pour les opérations courantes.",enabled:true,builtIn:true,commands:[{id:"core-copy-path",name:"Copier le chemin",action:"copy-path"},{id:"core-open-parent",name:"Ouvrir le dossier parent",action:"open-parent"}]},
     {id:"developer-tools",name:"Boîte à outils développeur",description:"Accès rapide aux chemins et à la recherche depuis le dossier courant.",enabled:true,builtIn:true,commands:[{id:"dev-search",name:"Rechercher dans ce dossier",action:"search-current"}]},
@@ -363,23 +368,73 @@
     if("hidden" in p)showHidden=p.hidden;
     settingsOpen=false;refresh();
   }
-  function runExtensionAction(action:ExtensionAction){
+  async function runExtensionAction(action:ExtensionAction){
     const entry=selectedEntry;
     if(action==="copy-path"){
       const path=entry?.path||currentPath;
-      void navigator.clipboard.writeText(path).catch(e=>error="Copie impossible : "+String(e));
+      try{await navigator.clipboard.writeText(path);}catch(e){error="Copie impossible : "+String(e);}
     }else if(action==="open-parent"){
       const path=entry?.path||currentPath;
       const separator=Math.max(path.lastIndexOf("\\"),path.lastIndexOf("/"));
       const parent=separator<0?"":separator===2&&path[1]===":"?path.slice(0,3):separator===0?path.slice(0,1):path.slice(0,separator);
-      if(parent)void navigate(parent);
+      if(parent)await navigate(parent);
     }else if(action==="search-current"){
       searchQuery="";searchExtension="";searchKind="all";searchResults=[];searchPerformed=false;globalSearchOpen=true;
     }else if(action==="toggle-hidden"){
-      showHidden=!showHidden;void refresh();
+      showHidden=!showHidden;await refresh();
     }else if(action==="toggle-inspector")detailsOpen=!detailsOpen;
-    else if(action==="toggle-split")void toggleSplitPane();
-    else if(action==="refresh")void refresh();
+    else if(action==="toggle-split")await toggleSplitPane();
+    else if(action==="refresh")await refresh();
+  }
+  async function runExtensionCommand(command:ExtensionCommand){
+    const entry=selectedEntry;
+    if(command.condition==="file"&&(!entry||entry.isDir))return;
+    if(command.condition==="folder"&&(!entry||!entry.isDir))return;
+    if(command.extensionFilter?.trim()&&(!entry||entry.isDir||entry.name.split(".").pop()?.toLowerCase()!==command.extensionFilter.trim().replace(/^\\./,"").toLowerCase()))return;
+    const steps=command.steps?.length?command.steps:[command.action];
+    for(const action of steps)await runExtensionAction(action);
+    contextMenu=null;extensionsOpen=false;
+  }
+  function toggleExtension(id:string){
+    extensionPacks=extensionPacks.map(pack=>pack.id===id?{...pack,enabled:!pack.enabled}:pack);
+  }
+  function addExtensionStep(){extensionSteps=[...extensionSteps,extensionAction];}
+  function removeExtensionStep(index:number){extensionSteps=extensionSteps.filter((_,i)=>i!==index);}
+  function addExtensionCommand(){
+    const name=extensionCommandName.trim();
+    if(!name){error="Donne un nom à la commande.";return;}
+    const packName=extensionName.trim()||"Mes commandes";
+    const steps=extensionSteps.length?[...extensionSteps,extensionAction]:[extensionAction];
+    const command:ExtensionCommand={id:"cmd-"+Date.now(),name,action:steps[0],steps,shortcut:extensionShortcut.trim(),condition:extensionCondition,extensionFilter:extensionFilter.trim()};
+    let pack=extensionPacks.find(p=>p.id==="user-commands");
+    if(!pack){pack={id:"user-commands",name:packName,description:"Commandes personnalisées créées dans MRS Explorer.",enabled:true,commands:[]};extensionPacks=[...extensionPacks,pack];}
+    extensionPacks=extensionPacks.map(p=>p.id==="user-commands"?{...p,name:packName,commands:[...p.commands,command]}:p);
+    extensionCommandName="";extensionSteps=[];extensionShortcut="";extensionCondition="any";extensionFilter="";
+  }
+  function removeExtensionCommand(id:string){
+    extensionPacks=extensionPacks.map(p=>({...p,commands:p.commands.filter(c=>c.id!==id)})).filter(p=>p.builtIn||p.commands.length>0);
+  }
+  function exportExtensions(){
+    const data=JSON.stringify({format:"mrs-explorer-extensions",version:1,extensions:extensionPacks.filter(p=>!p.builtIn)},null,2);
+    const url=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="mrs-explorer-extensions.json";a.click();URL.revokeObjectURL(url);
+  }
+  async function importExtensions(event:Event){
+    const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;
+    try{
+      if(file.size>512*1024)throw new Error("Fichier trop volumineux (limite 512 Ko).");
+      const data=JSON.parse(await file.text());
+      if(data.format!=="mrs-explorer-extensions"||!Array.isArray(data.extensions))throw new Error("Format de fichier non reconnu.");
+      const allowed:ExtensionAction[]=["copy-path","open-parent","search-current","toggle-hidden","toggle-inspector","toggle-split","refresh"];
+      const imported:ExtensionPack[]=data.extensions.map((p:any)=>({...p,builtIn:false,enabled:!!p.enabled,commands:Array.isArray(p.commands)?p.commands.map((c:any)=>{const steps=Array.isArray(c.steps)?c.steps.filter((a:unknown)=>allowed.includes(a as ExtensionAction)):[];if(!c.name||!steps.length||steps.length>12||steps.length!==c.steps.length)throw new Error("Commande invalide dans le fichier.");return {id:"import-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(c.name).slice(0,80),action:steps[0],steps,shortcut:typeof c.shortcut==="string"?c.shortcut.slice(0,24):"",condition:["any","file","folder"].includes(c.condition)?c.condition:"any",extensionFilter:typeof c.extensionFilter==="string"?c.extensionFilter.slice(0,16):""};}):[]}));
+      if(imported.some(p=>!p.name||p.name.length>80||p.commands.length>100))throw new Error("Groupe invalide ou trop volumineux.");
+      extensionPacks=[...extensionPacks.filter(p=>p.builtIn),...extensionPacks.filter(p=>!p.builtIn),...imported];
+    }catch(e){error="Import des extensions : "+String(e);}
+    finally{input.value="";}
+  }
+  function openExtensionContextMenu(event:MouseEvent,entry:Entry){
+    event.preventDefault();selectEntry(entry,event);
+    contextMenu={x:Math.min(event.clientX,window.innerWidth-260),y:Math.min(event.clientY,window.innerHeight-220),path:entry.path};
   }
   function toggleExtension(id:string){
     extensionPacks=extensionPacks.map(pack=>pack.id===id?{...pack,enabled:!pack.enabled}:pack);
@@ -415,6 +470,12 @@
     if(e.button===3){e.preventDefault();goBack();}
     else if(e.button===4){e.preventDefault();goForward();}
   }
+  function matchesShortcut(e:KeyboardEvent,shortcut:string){
+    const parts=shortcut.toLowerCase().split("+").map(x=>x.trim());
+    const wantsCtrl=parts.includes("ctrl"),wantsAlt=parts.includes("alt"),wantsShift=parts.includes("shift");
+    const keyPart=parts.find(x=>!["ctrl","alt","shift"].includes(x));
+    return !!keyPart&&(e.ctrlKey||e.metaKey)===wantsCtrl&&e.altKey===wantsAlt&&e.shiftKey===wantsShift&&e.key.toLowerCase()===keyPart;
+  }
   function focusSearch(){document.getElementById("search-input")?.focus();}
   function onKeydown(e:KeyboardEvent){
     const target=e.target;
@@ -422,6 +483,7 @@
     const mod=e.ctrlKey||e.metaKey;
     const key=e.key.toLowerCase();
     if(mod&&e.shiftKey&&key==="x"){e.preventDefault();extensionsOpen=!extensionsOpen;return;}
+    if(!typing){const shortcut=extensionPacks.filter(p=>p.enabled).flatMap(p=>p.commands).find(c=>c.shortcut&&matchesShortcut(e,c.shortcut));if(shortcut){e.preventDefault();void runExtensionCommand(shortcut);return;}}
     if(mod&&key==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());return;}
     if(mod&&key==="r"||e.key==="F5"){e.preventDefault();refresh();return;}
     if(mod&&key==="t"){e.preventDefault();openTab();return;}
@@ -701,7 +763,7 @@
           <div class="file-scroll" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
             {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Dossier vide"}</b><span>{filter?"Modifie ton filtre pour afficher des éléments.":"Aucun élément dans cet emplacement."}</span></div>{/if}
             {#each visibleEntries as entry (entry.path)}
-              <button class="file-row" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selectEntry(entry,e);}}>
+              <button class="file-row" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>openExtensionContextMenu(e,entry)}>
                 <span class="file-cell-name"><span class="file-type-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span class="file-label">{entry.name}</span>{#if entry.isHidden}<span class="hidden-tag">MASQUÉ</span>{/if}</span>
                 <span class="file-cell-type">{entry.isDir?"Dossier":fileType(entry.name)}</span><span class="file-cell-size">{formatSize(entry.size)}</span><span class="file-cell-date">{formatDate(entry.modified)}</span>
               </button>
@@ -847,17 +909,30 @@
       <button class="action-button" onclick={openRecycleBin}>Actualiser la corbeille</button>
     </section>
   {/if}
+  {#if contextMenu}
+    <div class="context-dismiss" onclick={()=>contextMenu=null} oncontextmenu={(e)=>{e.preventDefault();contextMenu=null;}}></div>
+    <div class="extension-context-menu" style:left={contextMenu.x+"px"} style:top={contextMenu.y+"px"}>
+      <div class="extension-context-heading">COMMANDES MRS</div>
+      {#each extensionPacks.filter(p=>p.enabled) as pack}
+        {#each pack.commands.filter(c=>c.condition==="any"||(c.condition==="file"&&selectedEntry&&!selectedEntry.isDir)||(c.condition==="folder"&&selectedEntry?.isDir)&&(!c.extensionFilter||selectedEntry?.name.split(".").pop()?.toLowerCase()===c.extensionFilter.toLowerCase().replace(/^\\./,""))) as command}
+          <button onclick={()=>runExtensionCommand(command)}>{command.name}</button>
+        {/each}
+      {/each}
+      {#if !extensionPacks.some(p=>p.enabled&&p.commands.some(c=>c.condition==="any"||c.condition==="file"&&!selectedEntry?.isDir||c.condition==="folder"&&selectedEntry?.isDir))}<small>Aucune commande compatible</small>{/if}
+    </div>
+  {/if}
   {#if extensionsOpen}
     <div class="settings-backdrop" onclick={()=>extensionsOpen=false}></div>
     <section class="settings-panel extensions-panel">
       <div class="settings-title"><div><div class="eyebrow">MRS EXTENSION HUB</div><h2>Extensions & commandes</h2></div><button class="subtle-button" onclick={()=>extensionsOpen=false}>×</button></div>
       <div class="extension-intro">Active uniquement les outils dont tu as besoin. Les extensions actuelles sont déclaratives : elles utilisent les actions sécurisées de MRS Explorer et n’exécutent pas de code arbitraire.</div>
+      <div class="extension-transfer"><button class="extension-run" onclick={exportExtensions}>Exporter mes extensions JSON</button><label class="extension-run">Importer JSON<input type="file" accept=".json,application/json" hidden onchange={importExtensions}/></label></div>
       <div class="extension-command-list">
         {#each extensionPacks as pack (pack.id)}
           <article class="extension-pack">
             <div class="extension-pack-head"><div><b>{pack.name}</b><small>{pack.description}</small></div><button class:toggle-on={pack.enabled} class="toggle" onclick={()=>toggleExtension(pack.id)}>{pack.enabled?"ACTIVÉ":"DÉSACTIVÉ"}</button></div>
             {#each pack.commands as command (command.id)}
-              <div class="extension-command"><span>{command.name}</span><button class="extension-run" disabled={!pack.enabled} onclick={()=>runExtensionCommand(command)}>Exécuter ↗</button>{#if !pack.builtIn}<button class="extension-remove" title="Supprimer la commande" onclick={()=>removeExtensionCommand(command.id)}>×</button>{/if}</div>
+              <div class="extension-command"><span>{command.name}<small class="extension-command-meta">{command.steps?.length??1} étape(s) · {command.shortcut||"sans raccourci"} · {command.condition||"any"}</small></span><button class="extension-run" disabled={!pack.enabled} onclick={()=>runExtensionCommand(command)}>Exécuter ↗</button>{#if !pack.builtIn}<button class="extension-remove" title="Supprimer la commande" onclick={()=>removeExtensionCommand(command.id)}>×</button>{/if}</div>
             {/each}
           </article>
         {/each}
@@ -866,10 +941,18 @@
         <label>CRÉER UNE COMMANDE PERSONNALISÉE</label>
         <input class="extension-input" placeholder="Nom du groupe (facultatif)" bind:value={extensionName}/>
         <input class="extension-input" placeholder="Nom de la commande" bind:value={extensionCommandName}/>
+        <label class="extension-field-label">ACTION À AJOUTER À LA CHAÎNE</label>
         <select class="extension-input" bind:value={extensionAction}>
           <option value="copy-path">Copier le chemin sélectionné</option><option value="open-parent">Ouvrir le dossier parent</option><option value="search-current">Ouvrir la recherche globale</option><option value="toggle-hidden">Afficher / masquer les éléments cachés</option><option value="toggle-inspector">Afficher / masquer l’inspecteur</option><option value="toggle-split">Basculer le double panneau</option><option value="refresh">Actualiser le dossier</option>
         </select>
-        <button class="search-primary" onclick={addExtensionCommand}>＋ Ajouter la commande</button>
+        <button class="extension-run" onclick={addExtensionStep}>＋ Ajouter cette étape à la chaîne</button>
+        {#if extensionSteps.length}<div class="extension-steps">{#each extensionSteps as step,i}<div><span>{i+1}. {step}</span><button class="extension-remove" onclick={()=>removeExtensionStep(i)}>×</button></div>{/each}</div>{/if}
+        <label class="extension-field-label">CONDITION D’EXÉCUTION</label>
+        <select class="extension-input" bind:value={extensionCondition}><option value="any">Tous les éléments</option><option value="file">Fichiers uniquement</option><option value="folder">Dossiers uniquement</option></select>
+        <input class="extension-input" placeholder="Extension ciblée (ex. rs, pdf) · facultatif" bind:value={extensionFilter}/>
+        <label class="extension-field-label">RACCOURCI (ex. Ctrl+Alt+K)</label>
+        <input class="extension-input" placeholder="Ctrl+Alt+K" bind:value={extensionShortcut}/>
+        <button class="search-primary" onclick={addExtensionCommand}>＋ Créer la commande</button>
       </div>
       <div class="settings-note">Les commandes et leur état sont sauvegardés localement. Raccourci : Ctrl + Maj + X. Les extensions externes exécutables et les téléchargements de code ne sont volontairement pas activés dans cette première version.</div>
     </section>
