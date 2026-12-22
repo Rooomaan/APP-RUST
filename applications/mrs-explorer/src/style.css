@@ -215,3 +215,7 @@
 .profiles-panel .settings-section{padding-top:2px}
 .profiles-panel .extension-transfer{flex-wrap:wrap}
 .profiles-panel .settings-note{line-height:1.55}
+
+
+.active-profile-chip{max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 7px;border:1px solid #2b394b;border-radius:5px;background:#151e2a;color:var(--accent);font:600 8px "DM Sans",sans-serif;cursor:pointer}
+.active-profile-chip:hover{border-color:var(--accent);background:var(--accent-soft)}
