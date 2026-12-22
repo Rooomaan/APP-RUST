@@ -370,7 +370,8 @@
       void navigator.clipboard.writeText(path).catch(e=>error="Copie impossible : "+String(e));
     }else if(action==="open-parent"){
       const path=entry?.path||currentPath;
-      const parent=path.slice(0,Math.max(path.lastIndexOf("\\\\"),path.lastIndexOf("/")));
+      const separator=Math.max(path.lastIndexOf("\\"),path.lastIndexOf("/"));
+      const parent=separator<0?"":separator===2&&path[1]===":"?path.slice(0,3):separator===0?path.slice(0,1):path.slice(0,separator);
       if(parent)void navigate(parent);
     }else if(action==="search-current"){
       searchQuery="";searchExtension="";searchKind="all";searchResults=[];searchPerformed=false;globalSearchOpen=true;
