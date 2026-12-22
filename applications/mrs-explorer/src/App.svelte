@@ -25,6 +25,12 @@
   let ascending = $state(true);
   let detailsOpen = $state(true);
   let treeOpen = $state(true);
+  let splitOpen = $state(false);
+  let secondaryPath = $state("");
+  let secondaryEntries = $state<Entry[]>([]);
+  let secondarySelected = $state("");
+  let secondaryBusy = $state(false);
+  let secondaryAddress = $state("");
   let treeWidth = $state(238);
   let treeResizing = $state(false);
   let resizeOriginX = 0;
@@ -42,6 +48,8 @@
   let addressDraft = $state("");
   let selectedEntry = $derived(entries.find(e=>e.path===selected)??null);
   let visibleEntries = $derived(entries.filter(matches).sort(compareEntries));
+  let visibleSecondaryEntries = $derived(secondaryEntries.filter(matches).sort(compareEntries));
+  let secondarySelectedEntry = $derived(secondaryEntries.find(e=>e.path===secondarySelected)??null);
   let foldersCount = $derived(entries.filter(e=>e.isDir).length);
   let filesCount = $derived(entries.filter(e=>!e.isDir).length);
   let crumbs = $derived(currentPath.split(/[\\/]/).filter(Boolean));
@@ -76,6 +84,19 @@
     } catch(e){error=String(e);}
     finally{busy=false;}
   }
+  async function navigateSecondary(path:string){
+    const target=path.trim();if(!target)return;
+    secondaryBusy=true;
+    try{const result=await invoke<Directory>("list_directory",{path:target,showHidden});secondaryPath=result.path;secondaryAddress=result.path;secondaryEntries=result.entries;secondarySelected="";}
+    catch(e){error="Panneau secondaire : "+String(e);}
+    finally{secondaryBusy=false;}
+  }
+  async function toggleSplitPane(){
+    if(splitOpen){splitOpen=false;return;}
+    splitOpen=true;
+    await navigateSecondary(secondaryPath||currentPath);
+  }
+  function openInOtherPane(entry:Entry){if(entry.isDir)navigateSecondary(entry.path);}
   async function toggleFolder(entry:Entry) {
     if(!entry.isDir)return;
     if(expanded.has(entry.path)){expanded=new Set([...expanded].filter(p=>p!==entry.path));return;}
@@ -202,6 +223,7 @@
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();addressEditing=true;addressDraft=currentPath;requestAnimationFrame(()=>document.getElementById("address-input")?.focus());}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="r"){e.preventDefault();refresh();}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="t"){e.preventDefault();openTab();}
+    if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==="p"){e.preventDefault();toggleSplitPane();}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="w"){e.preventDefault();closeTab(activeTab);}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();document.getElementById("search-input")?.focus();}
     if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();goBack();}
@@ -241,6 +263,7 @@
     <div class="appbar-center"><span class="connection-dot"></span>SESSION LOCALE <span class="appbar-separator">/</span> {drives.length} LECTEUR(S)</div>
     <div class="appbar-actions">
       <button class="tool-button" class:active={treeOpen} title="Arborescence" onclick={()=>treeOpen=!treeOpen}>▥</button>
+      <button class="tool-button" class:active={splitOpen} title="Double panneau · Ctrl+Maj+P" onclick={toggleSplitPane}>◫</button>
       <button class="tool-button" class:active={detailsOpen} title="Inspecteur" onclick={()=>detailsOpen=!detailsOpen}>▤</button>
       <button class="tool-button" class:active={settingsOpen} title="Personnaliser" onclick={()=>settingsOpen=!settingsOpen}>⚙</button>
     </div>
@@ -366,6 +389,29 @@
       {/if}
       <footer class="statusbar"><span>{visibleEntries.length} élément(s)</span><span>{selectedCount?selectedCount+" sélection(s) · "+(selectedEntry?.name??""):"Aucune sélection"}</span><span class="status-spacer"></span><span>{density==="dense"?"Dense":density==="compact"?"Compact":"Confortable"}</span><span>{view==="list"?"Liste":"Grille"}</span></footer>
     </main>
+
+    {#if splitOpen}
+      <section class="secondary-workspace">
+        <div class="secondary-heading">
+          <div class="secondary-title"><span class="secondary-indicator"></span><b>PANNEAU 2</b><small>{secondaryBusy?"CHARGEMENT":visibleSecondaryEntries.length+" ÉLÉMENTS"}</small></div>
+          <div class="secondary-actions"><button title="Dossier parent" onclick={()=>{const p=secondaryPath.replace(/[\\/]+$/,"");const i=Math.max(p.lastIndexOf("\\"),p.lastIndexOf("/"));if(i>=0)navigateSecondary(p.slice(0,i+1));}}>↑</button><button title="Actualiser" onclick={()=>navigateSecondary(secondaryPath)}>↻</button><button title="Fermer le panneau" onclick={()=>splitOpen=false}>×</button></div>
+        </div>
+        <div class="secondary-address"><input aria-label="Chemin du panneau secondaire" bind:value={secondaryAddress} onkeydown={(e)=>e.key==="Enter"&&navigateSecondary(secondaryAddress)} spellcheck="false"/><button onclick={()=>navigateSecondary(secondaryAddress)}>Ouvrir</button></div>
+        <div class="secondary-current">{folderName(secondaryPath)}</div>
+        <div class="secondary-list">
+          {#if secondaryBusy}<div class="secondary-empty">Lecture du dossier…</div>
+          {:else if visibleSecondaryEntries.length===0}<div class="secondary-empty">Aucun élément</div>
+          {:else}
+            {#each visibleSecondaryEntries as entry (entry.path)}
+              <button class="secondary-entry" class:chosen={secondarySelected===entry.path} onclick={()=>secondarySelected=entry.path} ondblclick={()=>entry.isDir&&navigateSecondary(entry.path)} oncontextmenu={(e)=>{e.preventDefault();if(entry.isDir)openInOtherPane(entry);}}>
+                <span class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span>{entry.name}</span><small>{entry.isDir?"DOSSIER":formatSize(entry.size)}</small>
+              </button>
+            {/each}
+          {/if}
+        </div>
+        <div class="secondary-footer"><span>{secondarySelectedEntry?.name??"Aucune sélection"}</span><button disabled={!secondarySelectedEntry?.isDir} onclick={()=>secondarySelectedEntry&&navigate(secondarySelectedEntry.path)} title="Ouvrir dans le panneau principal">← Ouvrir à gauche</button></div>
+      </section>
+    {/if}
 
     {#if detailsOpen}
       <aside class="details-sidebar">
