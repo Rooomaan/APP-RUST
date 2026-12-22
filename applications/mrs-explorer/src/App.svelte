@@ -528,6 +528,8 @@
           <button class="action-button" disabled={!selectedCount} onclick={()=>copyFiles(true)} title="Couper · Ctrl+X">Couper</button>
           <button class="action-button" disabled={!clipboardItems.length} onclick={pasteFiles} title="Coller · Ctrl+V">Coller</button>
           <button class="action-button danger-action" disabled={!selectedCount} onclick={deleteSelected} title="Mettre à la corbeille · Suppr">Supprimer</button>
+          <button class="action-button" class:active={historyOpen} onclick={()=>historyOpen=true}>Historique</button>
+          <button class="action-button" onclick={openRecycleBin}>Corbeille</button>
           <button class="action-button" class:active={isFavorite()} onclick={()=>toggleFavorite()} title="Ajouter ou retirer des favoris">{isFavorite()?"★":"☆"}</button>
           {#if splitOpen&&selectedEntry?.isDir}<button class="action-button" onclick={()=>navigateSecondary(selectedEntry.path)} title="Ouvrir le dossier dans le panneau 2">→ Panneau 2</button>{/if}
           <button class="action-button" class:active={showHidden} onclick={()=>{showHidden=!showHidden;refresh();}} title="Afficher les fichiers masqués">◉ <span>Masqués</span></button>
@@ -575,10 +577,10 @@
             <button class="col-size" onclick={()=>toggleSort("size")}>TAILLE <span>{sortBy==="size"?(ascending?"↑":"↓"):"↕"}</span></button>
             <button class="col-date" onclick={()=>toggleSort("modified")}>MODIFICATION <span>{sortBy==="modified"?(ascending?"↑":"↓"):"↕"}</span></button>
           </div>
-          <div class="file-scroll">
+          <div class="file-scroll" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
             {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Dossier vide"}</b><span>{filter?"Modifie ton filtre pour afficher des éléments.":"Aucun élément dans cet emplacement."}</span></div>{/if}
             {#each visibleEntries as entry (entry.path)}
-              <button class="file-row" class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selectEntry(entry,e);}}>
+              <button class="file-row" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selectEntry(entry,e);}}>
                 <span class="file-cell-name"><span class="file-type-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span class="file-label">{entry.name}</span>{#if entry.isHidden}<span class="hidden-tag">MASQUÉ</span>{/if}</span>
                 <span class="file-cell-type">{entry.isDir?"Dossier":fileType(entry.name)}</span><span class="file-cell-size">{formatSize(entry.size)}</span><span class="file-cell-date">{formatDate(entry.modified)}</span>
               </button>
@@ -586,10 +588,10 @@
           </div>
         </section>
       {:else}
-        <section class="grid-view">
+        <section class="grid-view" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
-            <button class="grid-card" class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
+            <button class="grid-card" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
               <div class="grid-card-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</div><span class="grid-card-name">{entry.name}</span><small>{entry.isDir?"Dossier":formatSize(entry.size)}</small>
             </button>
           {/each}
@@ -607,12 +609,12 @@
         </div>
         <div class="secondary-address"><input aria-label="Chemin du panneau secondaire" bind:value={secondaryAddress} onkeydown={(e)=>e.key==="Enter"&&navigateSecondary(secondaryAddress)} spellcheck="false"/><button onclick={()=>navigateSecondary(secondaryAddress)}>Ouvrir</button></div>
         <div class="secondary-current">{folderName(secondaryPath)}</div>
-        <div class="secondary-list">
+        <div class="secondary-list" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,secondaryPath)}>
           {#if secondaryBusy}<div class="secondary-empty">Lecture du dossier…</div>
           {:else if visibleSecondaryEntries.length===0}<div class="secondary-empty">Aucun élément</div>
           {:else}
             {#each visibleSecondaryEntries as entry (entry.path)}
-              <button class="secondary-entry" class:chosen={secondarySelected===entry.path} onclick={()=>secondarySelected=entry.path} ondblclick={()=>entry.isDir&&navigateSecondary(entry.path)} oncontextmenu={(e)=>{e.preventDefault();if(entry.isDir)openInOtherPane(entry);}}>
+              <button class="secondary-entry" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:chosen={secondarySelected===entry.path} onclick={()=>secondarySelected=entry.path} ondblclick={()=>entry.isDir&&navigateSecondary(entry.path)} oncontextmenu={(e)=>{e.preventDefault();if(entry.isDir)openInOtherPane(entry);}}>
                 <span class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span>{entry.name}</span><small>{entry.isDir?"DOSSIER":formatSize(entry.size)}</small>
               </button>
             {/each}
@@ -659,6 +661,30 @@
       <div class="settings-note">Les suppressions passent par la corbeille Windows. Les opérations sont exécutées séquentiellement ; les erreurs restent visibles dans la file.</div>
     </section>
   {/if}
+  {#if historyOpen}
+    <div class="settings-backdrop" onclick={()=>historyOpen=false}></div>
+    <section class="settings-panel history-panel">
+      <div class="settings-title"><div><div class="eyebrow">ACTIVITÉ LOCALE</div><h2>Historique des opérations</h2></div><button class="subtle-button" onclick={()=>historyOpen=false}>×</button></div>
+      {#if operationHistory.length===0}<div class="inspector-empty"><b>Aucune opération enregistrée</b><span>Les opérations terminées apparaîtront ici.</span></div>{:else}
+        <div class="history-list">{#each operationHistory as item (item.id)}
+          <div class="history-row"><div class="history-copy"><b>{item.kind==="mkdir"?"Dossier créé":item.kind==="rename"?"Élément renommé":item.kind==="copy"?"Élément copié":item.kind==="move"?"Élément déplacé":"Élément mis à la corbeille"}</b><span>{item.label}</span><small>{new Date(item.timestamp).toLocaleString()}</small></div>{#if item.undone}<span class="history-undone">ANNULÉ</span>{:else if item.undoable}<button class="transfer-control" onclick={()=>undoHistory(item)}>Annuler</button>{/if}</div>
+        {/each}</div>
+      {/if}
+      <div class="settings-note">Historique conservé localement sur cet ordinateur. Certaines opérations externes ou déjà modifiées peuvent ne plus être annulables.</div>
+    </section>
+  {/if}
+  {#if recycleOpen}
+    <div class="settings-backdrop" onclick={()=>recycleOpen=false}></div>
+    <section class="settings-panel history-panel">
+      <div class="settings-title"><div><div class="eyebrow">ÉLÉMENTS SUPPRIMÉS</div><h2>Corbeille Windows</h2></div><button class="subtle-button" onclick={()=>recycleOpen=false}>×</button></div>
+      {#if recycleEntries.length===0}<div class="inspector-empty"><b>Corbeille vide</b><span>Aucun élément disponible pour la restauration.</span></div>{:else}
+        <div class="history-list">{#each recycleEntries as item (item.id)}
+          <div class="history-row"><div class="history-copy"><b>{item.name}</b><span>{item.originalPath}</span><small>{item.deletedAt>0?new Date(item.deletedAt*1000).toLocaleString():"Date inconnue"}</small></div><button class="transfer-control" onclick={()=>restoreRecycleEntry(item)}>Restaurer</button></div>
+        {/each}</div>
+      {/if}
+      <button class="action-button" onclick={openRecycleBin}>Actualiser la corbeille</button>
+    </section>
+  {/if}
   {#if settingsOpen}
     <div class="settings-backdrop" onclick={()=>settingsOpen=false}></div>
     <section class="settings-panel">
@@ -666,6 +692,7 @@
       <div class="settings-section"><label>PRÉRÉGLAGES DE DISPOSITION</label><div class="preset-grid">{#each presets as preset}<button class="preset-card" onclick={()=>applyPreset(preset.id)}><b>{preset.name}</b><span>{preset.description}</span></button>{/each}</div></div>
       <div class="settings-section"><label>DISPOSITIONS PERSONNALISÉES</label><button class="setting-row" onclick={savePreset}><span>Enregistrer la disposition actuelle</span><span class="toggle toggle-on">＋ AJOUTER</span></button>{#each customPresets as preset}<button class="setting-row" onclick={()=>applyPreset(preset.id)}><span>{preset.name}</span><span class="toggle">CHARGER</span></button>{/each}</div>
       <div class="settings-section"><label>PANNEAUX</label><button class="setting-row" onclick={()=>treeOpen=!treeOpen}><span>Arborescence</span><span class:toggle-on={treeOpen} class="toggle">{treeOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={()=>detailsOpen=!detailsOpen}><span>Inspecteur</span><span class:toggle-on={detailsOpen} class="toggle">{detailsOpen?"VISIBLE":"MASQUÉ"}</span></button><button class="setting-row" onclick={toggleSplitPane}><span>Double panneau</span><span class:toggle-on={splitOpen} class="toggle">{splitOpen?"VISIBLE":"MASQUÉ"}</span></button></div>
+      <div class="settings-section"><label>TRANSFERTS SIMULTANÉS</label><div class="segmented">{#each [1,2,3,4] as n}<button class:active={maxConcurrentTransfers===n} onclick={()=>maxConcurrentTransfers=n}>{n}</button>{/each}</div><div class="settings-note">Nombre maximal d’opérations exécutées en parallèle.</div></div>
       <div class="settings-section"><label>DENSITÉ</label><div class="segmented">{#each ["comfortable","compact","dense"] as d}<button class:active={density===d} onclick={()=>density=d as Density}>{d==="comfortable"?"Aérée":d==="compact"?"Compacte":"Dense"}</button>{/each}</div></div>
       <div class="settings-section"><label>COULEUR D'ACCENT</label><div class="accent-options">{#each ["blue","violet","green","amber"] as color}<button class:chosen={accent===color} class="accent" class:blue={color==="blue"} class:violet={color==="violet"} class:green={color==="green"} class:amber={color==="amber"} onclick={()=>accent=color} aria-label={color}></button>{/each}</div></div>
       <div class="settings-note">Les préférences sont enregistrées automatiquement sur cet ordinateur.</div>
