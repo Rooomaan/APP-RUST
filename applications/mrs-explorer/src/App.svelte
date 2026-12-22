@@ -14,6 +14,8 @@
   let children = $state(new Map<string,Entry[]>());
   let loading = $state(new Set<string>());
   let selected = $state("");
+  let selectedPaths = $state(new Set<string>());
+  let selectionAnchor = $state("");
   let filter = $state("");
   let showHidden = $state(false);
   let error = $state("");
@@ -39,7 +41,7 @@
   let foldersCount = $derived(entries.filter(e=>e.isDir).length);
   let filesCount = $derived(entries.filter(e=>!e.isDir).length);
   let crumbs = $derived(currentPath.split(/[\\/]/).filter(Boolean));
-  let selectedCount = $derived(selectedEntry?1:0);
+  let selectedCount = $derived(selectedPaths.size);
 
   const presets = [
     {id:"power",name:"Power user",description:"Densité maximale, arborescence et inspecteur.",tree:true,details:true,view:"list" as const,density:"dense" as Density,hidden:true},
@@ -58,7 +60,7 @@
     busy=true;error="";
     try {
       const result=await invoke<Directory>("list_directory",{path:target,showHidden});
-      currentPath=result.path;entries=result.entries;selected="";
+      currentPath=result.path;entries=result.entries;selected="";selectedPaths=new Set();selectionAnchor="";
       if(addHistory) {
         const next=history.slice(0,historyIndex+1);
         if(next[next.length-1]!==result.path)next.push(result.path);
@@ -91,6 +93,36 @@
     }
   }
   function matches(e:Entry){return !filter||e.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase());}
+  function selectEntry(entry:Entry,event?:MouseEvent){
+    const visible=visibleEntries;
+    if(event?.shiftKey&&selectionAnchor){
+      const a=visible.findIndex(x=>x.path===selectionAnchor), b=visible.findIndex(x=>x.path===entry.path);
+      if(a>=0&&b>=0){
+        const lo=Math.min(a,b),hi=Math.max(a,b);
+        selectedPaths=new Set(visible.slice(lo,hi+1).map(x=>x.path));
+      }else selectedPaths=new Set([entry.path]);
+    }else if(event&&(event.ctrlKey||event.metaKey)){
+      const next=new Set(selectedPaths);
+      if(next.has(entry.path))next.delete(entry.path);else next.add(entry.path);
+      selectedPaths=next;selectionAnchor=entry.path;
+    }else{
+      selectedPaths=new Set([entry.path]);selectionAnchor=entry.path;
+    }
+    selected=entry.path;
+  }
+  function selectAll(){selectedPaths=new Set(visibleEntries.map(e=>e.path));selected=visibleEntries.at(-1)?.path??"";}
+  async function copySelectedPaths(){
+    const paths=visibleEntries.filter(e=>selectedPaths.has(e.path)).map(e=>e.path);
+    if(paths.length)await navigator.clipboard?.writeText(paths.join("\n"));
+  }
+  function moveSelection(delta:number,extend=false){
+    if(!visibleEntries.length)return;
+    const index=visibleEntries.findIndex(e=>e.path===selected);
+    const next=Math.max(0,Math.min(visibleEntries.length-1,index<0?0:index+delta));
+    const entry=visibleEntries[next];
+    selectEntry(entry,extend?({shiftKey:true} as MouseEvent):undefined);
+    document.querySelector<HTMLElement>('[data-path="'+CSS.escape(entry.path)+'"]')?.scrollIntoView({block:"nearest"});
+  }
   function compareEntries(a:Entry,b:Entry){
     if(a.isDir!==b.isDir)return a.isDir?-1:1;
     let n=0;
@@ -157,6 +189,10 @@
     if(e.key==="Backspace"&&!typing){e.preventDefault();goUp();}
     if(e.key==="Escape"){filter="";settingsOpen=false;addressEditing=false;selected="";}
     if(e.key==="/"&&!typing){e.preventDefault();document.getElementById("search-input")?.focus();}
+    if(!typing&&e.key==="ArrowDown"){e.preventDefault();moveSelection(1,e.shiftKey);}
+    if(!typing&&e.key==="ArrowUp"){e.preventDefault();moveSelection(-1,e.shiftKey);}
+    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"){e.preventDefault();selectAll();}
+    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="c"){e.preventDefault();copySelectedPaths();}
     if(e.key==="Enter"&&!typing&&selectedEntry?.isDir)navigate(selectedEntry.path);
   }
   function fileType(name:string){
@@ -270,7 +306,7 @@
       </div>
 
       <div class="summary-strip">
-        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div><i></i>
+        <div class="summary-item"><b>{visibleEntries.length}</b><span>éléments</span></div>{#if selectedCount}<span class="selection-count">{selectedCount} sélectionné(s)</span><button class="clear-selection" onclick={()=>{selectedPaths=new Set();selected="";}}>Effacer</button>{/if}<i></i>
         <div class="summary-item"><b>{foldersCount}</b><span>dossiers</span></div><i></i>
         <div class="summary-item"><b>{filesCount}</b><span>fichiers</span></div>
         {#if filter}<span class="filter-state">Filtre actif : {filter}</span>{/if}
@@ -290,7 +326,7 @@
           <div class="file-scroll">
             {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>{filter?"Aucun résultat":"Dossier vide"}</b><span>{filter?"Modifie ton filtre pour afficher des éléments.":"Aucun élément dans cet emplacement."}</span></div>{/if}
             {#each visibleEntries as entry (entry.path)}
-              <button class="file-row" class:selected={selected===entry.path} onclick={()=>selected=entry.path} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selected=entry.path;}}>
+              <button class="file-row" class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>{e.preventDefault();selectEntry(entry,e);}}>
                 <span class="file-cell-name"><span class="file-type-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</span><span class="file-label">{entry.name}</span>{#if entry.isHidden}<span class="hidden-tag">MASQUÉ</span>{/if}</span>
                 <span class="file-cell-type">{entry.isDir?"Dossier":fileType(entry.name)}</span><span class="file-cell-size">{formatSize(entry.size)}</span><span class="file-cell-date">{formatDate(entry.modified)}</span>
               </button>
@@ -301,13 +337,13 @@
         <section class="grid-view">
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
-            <button class="grid-card" class:selected={selected===entry.path} onclick={()=>selected=entry.path} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
+            <button class="grid-card" class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
               <div class="grid-card-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</div><span class="grid-card-name">{entry.name}</span><small>{entry.isDir?"Dossier":formatSize(entry.size)}</small>
             </button>
           {/each}
         </section>
       {/if}
-      <footer class="statusbar"><span>{visibleEntries.length} élément(s)</span><span>{selectedEntry?selectedEntry.name:"Aucune sélection"}</span><span class="status-spacer"></span><span>{density==="dense"?"Dense":density==="compact"?"Compact":"Confortable"}</span><span>{view==="list"?"Liste":"Grille"}</span></footer>
+      <footer class="statusbar"><span>{visibleEntries.length} élément(s)</span><span>{selectedCount?selectedCount+" sélection(s) · "+(selectedEntry?.name??""):"Aucune sélection"}</span><span class="status-spacer"></span><span>{density==="dense"?"Dense":density==="compact"?"Compact":"Confortable"}</span><span>{view==="list"?"Liste":"Grille"}</span></footer>
     </main>
 
     {#if detailsOpen}
