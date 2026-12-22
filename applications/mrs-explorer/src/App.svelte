@@ -424,7 +424,7 @@
       const data=JSON.parse(await file.text());
       if(data.format!=="mrs-explorer-extensions"||!Array.isArray(data.extensions))throw new Error("Format de fichier non reconnu.");
       const allowed:ExtensionAction[]=["copy-path","open-parent","search-current","toggle-hidden","toggle-inspector","toggle-split","refresh"];
-      const imported:ExtensionPack[]=data.extensions.map((p:any)=>({...p,builtIn:false,enabled:!!p.enabled,commands:Array.isArray(p.commands)?p.commands.map((c:any)=>{const steps=Array.isArray(c.steps)?c.steps.filter((a:unknown)=>allowed.includes(a as ExtensionAction)):[];if(!c.name||!steps.length||steps.length>12||steps.length!==c.steps.length)throw new Error("Commande invalide dans le fichier.");return {id:"import-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(c.name).slice(0,80),action:steps[0],steps,shortcut:typeof c.shortcut==="string"?c.shortcut.slice(0,24):"",condition:["any","file","folder"].includes(c.condition)?c.condition:"any",extensionFilter:typeof c.extensionFilter==="string"?c.extensionFilter.slice(0,16):""};}):[]}));
+      const imported:ExtensionPack[]=data.extensions.map((p:any)=>({...p,builtIn:false,enabled:!!p.enabled,commands:Array.isArray(p.commands)?p.commands.map((c:any)=>{const rawSteps=Array.isArray(c.steps)?c.steps:[c.action];const steps=rawSteps.filter((a:unknown)=>allowed.includes(a as ExtensionAction));if(!c.name||!steps.length||steps.length>12||steps.length!==rawSteps.length)throw new Error("Commande invalide dans le fichier.");return {id:"import-"+Date.now()+"-"+Math.random().toString(36).slice(2),name:String(c.name).slice(0,80),action:steps[0],steps,shortcut:typeof c.shortcut==="string"?c.shortcut.slice(0,24):"",condition:["any","file","folder"].includes(c.condition)?c.condition:"any",extensionFilter:typeof c.extensionFilter==="string"?c.extensionFilter.slice(0,16):""};}):[]}));
       if(imported.some(p=>!p.name||p.name.length>80||p.commands.length>100))throw new Error("Groupe invalide ou trop volumineux.");
       extensionPacks=[...extensionPacks.filter(p=>p.builtIn),...extensionPacks.filter(p=>!p.builtIn),...imported];
     }catch(e){error="Import des extensions : "+String(e);}
@@ -759,7 +759,7 @@
         <section class="grid-view" ondragover={(e)=>e.preventDefault()} ondrop={(e)=>dropInto(e,currentPath)}>
           {#if visibleEntries.length===0}<div class="empty-state"><div class="empty-icon">⌕</div><b>Aucun élément</b><span>Ce dossier ne contient aucun résultat.</span></div>{/if}
           {#each visibleEntries as entry (entry.path)}
-            <button class="grid-card" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)}>
+            <button class="grid-card" draggable="true" ondragstart={(e)=>e.dataTransfer?.setData("text/plain",entry.path)} class:selected={selectedPaths.has(entry.path)} data-path={entry.path} onclick={(e)=>selectEntry(entry,e)} ondblclick={()=>entry.isDir&&navigate(entry.path)} oncontextmenu={(e)=>openExtensionContextMenu(e,entry)}>
               <div class="grid-card-icon" class:folder={entry.isDir}>{entry.isDir?"▰":fileGlyph(entry.name)}</div><span class="grid-card-name">{entry.name}</span><small>{entry.isDir?"Dossier":formatSize(entry.size)}</small>
             </button>
           {/each}
