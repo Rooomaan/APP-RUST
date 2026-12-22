@@ -387,8 +387,10 @@ async fn index_directories(app: tauri::AppHandle, index: State<'_, SearchIndex>,
         let mut errors = 0u64;
         let root_count = roots.len();
         for root in roots {
-            let root_path = PathBuf::from(&root).canonicalize().map_err(|e| format!("Racine inaccessible ({root}) : {e}"))?;
-            if !root_path.is_dir() { continue; }
+            let root_path = match PathBuf::from(&root).canonicalize() {
+                Ok(path) if path.is_dir() => path,
+                _ => { errors += 1; continue; }
+            };
             for item in walkdir::WalkDir::new(&root_path).follow_links(false).max_open(32).into_iter().filter_entry(|entry| {
                 if entry.depth() == 0 { return true; }
                 let name = entry.file_name().to_string_lossy();
