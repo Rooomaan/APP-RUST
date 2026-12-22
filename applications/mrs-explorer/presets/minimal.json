@@ -1,0 +1,14 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "description": "Navigation essentielle, interface épurée.",
+  "version": 1,
+  "layout": {
+    "sidebar": { "visible": true, "width": 190, "position": "left" },
+    "tree": { "visible": true, "width": 280, "position": "right", "multiExpand": true, "indent": 14, "density": "comfortable" },
+    "content": { "visible": true, "position": "center" },
+    "details": { "visible": false }
+  },
+  "behavior": { "showHidden": false, "doubleClickToOpen": true, "restoreSession": true },
+  "appearance": { "theme": "dark", "accent": "slate", "animations": true }
+}
