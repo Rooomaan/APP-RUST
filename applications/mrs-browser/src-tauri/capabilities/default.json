@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions minimales de l'interface MRS Browser",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:webview:allow-create-webview",
@@ -12,6 +14,7 @@
     "core:webview:allow-set-webview-position",
     "core:webview:allow-set-webview-size",
     "core:webview:allow-set-webview-focus",
-    "core:window:default"
+    "core:window:default",
+    "core:webview:allow-clear-all-browsing-data"
   ]
 }
