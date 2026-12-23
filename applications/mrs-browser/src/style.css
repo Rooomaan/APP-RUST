@@ -25,3 +25,9 @@
 .history-remove{flex:none;width:27px;height:27px;margin-right:7px;border:0;border-radius:6px;background:transparent;color:#788496;font:18px Segoe UI,sans-serif;cursor:pointer;opacity:0}
 .history-entry-row:hover .history-remove,.history-remove:focus-visible{opacity:1}
 .history-remove:hover{background:#473039;color:#ffb5bd}
+
+.favorite-manage-actions{display:flex;align-items:center;gap:2px;padding-right:6px}
+.favorite-manage-actions button{width:25px;height:26px;border:0;border-radius:6px;background:transparent;color:#8995a7;font:13px Segoe UI,sans-serif;cursor:pointer}
+.favorite-manage-actions button:hover:not(:disabled){background:#343d4b;color:#f1f4f8}
+.favorite-manage-actions button:disabled{opacity:.25;cursor:default}
+.favorite-manage-actions .favorite-delete:hover{background:#473039;color:#ffb5bd}
