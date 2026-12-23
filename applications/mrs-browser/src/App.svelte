@@ -6,24 +6,39 @@
   import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 
   type Tab = { id: string; title: string; address: string; view: Webview; loading: boolean };
+  type Favorite = { title: string; url: string };
   const appWindow = getCurrentWindow();
   let tabs: Tab[] = $state([]);
   let activeId = $state("");
   let address = $state("");
   let addressInput: HTMLInputElement;
   let nextId = 1;
+  let favorites: Favorite[] = $state([]);
+  let closedTabs: string[] = $state([]);
+  let menuOpen = $state(false);
+  let errorMessage = $state("");
   let resizeObserver: ResizeObserver | undefined;
 
   const activeTab = $derived(tabs.find((tab) => tab.id === activeId));
+  const isFavorite = $derived(!!activeTab && favorites.some((item) => item.url === activeTab.address));
 
   async function bounds(view: Webview) {
     const scale = await appWindow.scaleFactor();
     const size = await appWindow.innerSize();
     const width = size.width / scale;
     const height = size.height / scale;
-    const top = 108;
+    const top = 136;
     await view.setPosition(new LogicalPosition(0, top));
     await view.setSize(new LogicalSize(width, Math.max(100, height - top)));
+  }
+
+  function persistFavorites() {
+    try { localStorage.setItem("mrs-browser-favorites", JSON.stringify(favorites)); } catch {}
+  }
+
+  function hostName(value: string) {
+    try { return new URL(value).hostname.replace(/^www\./, "") || "Nouvel onglet"; }
+    catch { return "Nouvel onglet"; }
   }
 
   async function createTab(initial = "https://www.google.com/") {
@@ -33,15 +48,15 @@
     const view = new Webview(appWindow, id, {
       url: initial,
       x: 0,
-      y: 108,
+      y: 136,
       width: size.width / scale,
-      height: Math.max(100, size.height / scale - 108),
+      height: Math.max(100, size.height / scale - 136),
       focus: true,
       devtools: false,
       dragDropEnabled: true
     });
 
-    const tab: Tab = { id, title: "Nouvel onglet", address: initial, view, loading: true };
+    const tab: Tab = { id, title: hostName(initial), address: initial, view, loading: true };
     tabs = [...tabs, tab];
     await activateTab(id);
     view.once("tauri://created", async () => {
@@ -57,11 +72,8 @@
 
   async function activateTab(id: string) {
     for (const tab of tabs) {
-      if (tab.id === id) {
-        await tab.view.show().catch(() => {});
-      } else {
-        await tab.view.hide().catch(() => {});
-      }
+      if (tab.id === id) await tab.view.show().catch(() => {});
+      else await tab.view.hide().catch(() => {});
     }
     activeId = id;
     const selected = tabs.find((tab) => tab.id === id);
@@ -76,33 +88,26 @@
     if (index < 0) return;
     const wasActive = activeId === id;
     const tab = tabs[index];
+    if (tab.address && !tab.address.startsWith("https://www.google.com/")) {
+      closedTabs = [tab.address, ...closedTabs.filter((url) => url !== tab.address)].slice(0, 20);
+    }
     tabs = tabs.filter((item) => item.id !== id);
     await invoke("tab_close", { label: tab.id }).catch(() => {});
-    if (tabs.length === 0) {
-      await createTab();
-    } else if (wasActive) {
-      await activateTab(tabs[Math.max(0, index - 1)].id);
-    }
-  }
-
-  function normalizeForDisplay(value: string) {
-    return value;
+    if (tabs.length === 0) await createTab();
+    else if (wasActive) await activateTab(tabs[Math.max(0, index - 1)].id);
   }
 
   async function navigate() {
     if (!activeTab) return;
-    const target = await invoke<string>("navigate_tab", {
-      label: activeTab.id,
-      address
-    });
-    activeTab.address = target;
-    activeTab.title = hostName(target);
-    await activeTab.view.setFocus().catch(() => {});
-  }
-
-  function hostName(value: string) {
-    try { return new URL(value).hostname.replace(/^www\./, "") || "Nouvel onglet"; }
-    catch { return "Nouvel onglet"; }
+    errorMessage = "";
+    try {
+      const target = await invoke<string>("navigate_tab", { label: activeTab.id, address });
+      activeTab.address = target;
+      activeTab.title = hostName(target);
+      await activeTab.view.setFocus().catch(() => {});
+    } catch (error) {
+      errorMessage = String(error);
+    }
   }
 
   async function goBack() {
@@ -130,40 +135,85 @@
     addressInput?.select();
   }
 
+  function toggleFavorite() {
+    if (!activeTab) return;
+    if (favorites.some((item) => item.url === activeTab.address)) {
+      favorites = favorites.filter((item) => item.url !== activeTab.address);
+    } else {
+      favorites = [...favorites, { title: activeTab.title || hostName(activeTab.address), url: activeTab.address }];
+    }
+    persistFavorites();
+  }
+
+  async function openFavorite(url: string) {
+    address = url;
+    await navigate();
+  }
+
+  async function reopenClosedTab() {
+    const [url, ...remaining] = closedTabs;
+    if (!url) return;
+    closedTabs = remaining;
+    await createTab(url);
+  }
+
+  async function duplicateTab() {
+    if (activeTab) await createTab(activeTab.address);
+    menuOpen = false;
+  }
+
+  async function copyAddress() {
+    if (!activeTab) return;
+    try { await navigator.clipboard.writeText(activeTab.address); } catch { errorMessage = "Impossible de copier l’adresse."; }
+    menuOpen = false;
+  }
+
   function onKeydown(event: KeyboardEvent) {
-    if (event.ctrlKey && event.key.toLowerCase() === "l") {
-      event.preventDefault();
-      focusAddress();
-    } else if (event.ctrlKey && event.key.toLowerCase() === "t") {
-      event.preventDefault();
-      createTab();
-    } else if (event.ctrlKey && event.key.toLowerCase() === "w") {
-      event.preventDefault();
-      if (activeId) closeTab(activeId);
-    } else if (event.ctrlKey && event.key.toLowerCase() === "r") {
-      event.preventDefault();
-      reload();
-    } else if (event.altKey && event.key === "ArrowLeft") {
-      event.preventDefault();
-      goBack();
-    } else if (event.altKey && event.key === "ArrowRight") {
-      event.preventDefault();
-      goForward();
-    } else if (event.ctrlKey && event.key === "Tab") {
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey && key === "l") {
+      event.preventDefault(); focusAddress();
+    } else if (event.ctrlKey && key === "t") {
+      event.preventDefault(); createTab();
+    } else if (event.ctrlKey && key === "w") {
+      event.preventDefault(); if (activeId) closeTab(activeId);
+    } else if (event.ctrlKey && event.shiftKey && key === "t") {
+      event.preventDefault(); reopenClosedTab();
+    } else if (event.ctrlKey && key === "r") {
+      event.preventDefault(); reload();
+    } else if (event.ctrlKey && key === "d") {
+      event.preventDefault(); toggleFavorite();
+    } else if (event.ctrlKey && key === "tab") {
       event.preventDefault();
       if (tabs.length > 1) {
         const index = tabs.findIndex((tab) => tab.id === activeId);
         const next = (index + (event.shiftKey ? -1 : 1) + tabs.length) % tabs.length;
         activateTab(tabs[next].id);
       }
+    } else if (event.ctrlKey && /^[1-8]$/.test(key)) {
+      event.preventDefault();
+      const selected = tabs[Number(key) - 1];
+      if (selected) activateTab(selected.id);
+    } else if (event.ctrlKey && key === "9") {
+      event.preventDefault();
+      if (tabs.length) activateTab(tabs[tabs.length - 1].id);
+    } else if (event.altKey && event.key === "ArrowLeft") {
+      event.preventDefault(); goBack();
+    } else if (event.altKey && event.key === "ArrowRight") {
+      event.preventDefault(); goForward();
+    } else if (event.key === "Escape") {
+      menuOpen = false;
+      errorMessage = "";
     }
   }
 
   onMount(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("mrs-browser-favorites") || "[]");
+      if (Array.isArray(saved)) favorites = saved.filter((item) => item && typeof item.url === "string" && typeof item.title === "string");
+    } catch { favorites = []; }
     createTab();
     const resize = () => {
-      if (activeTab) bounds(activeTab.view);
-      for (const tab of tabs) if (tab.id !== activeId) bounds(tab.view);
+      for (const tab of tabs) bounds(tab.view).catch(() => {});
     };
     window.addEventListener("resize", resize);
     const poll = window.setInterval(syncAddress, 1800);
@@ -203,17 +253,38 @@
         <button class="tool-button home" onclick={() => { address = "https://www.google.com/"; navigate(); }} title="Accueil">⌂</button>
       </div>
       <form class="address-form" onsubmit={(event) => { event.preventDefault(); navigate(); }}>
-        <span class="secure">◈</span>
-        <input bind:this={addressInput} bind:value={address} spellcheck="false" autocomplete="off" placeholder="Rechercher ou saisir une adresse" />
+        <button class="favorite-toggle" class:marked={isFavorite} type="button" onclick={toggleFavorite} title={isFavorite ? "Retirer des favoris (Ctrl+D)" : "Ajouter aux favoris (Ctrl+D)"}>{isFavorite ? "★" : "☆"}</button>
+        <input bind:this={addressInput} bind:value={address} spellcheck="false" autocomplete="off" placeholder="Rechercher sur Google ou saisir une adresse" />
         <button class="go-button" type="submit" aria-label="Naviguer">↵</button>
       </form>
-      <button class="tool-button menu" title="Menu" onclick={focusAddress}>⋯</button>
+      <button class="tool-button menu" title="Menu du navigateur" onclick={() => menuOpen = !menuOpen}>⋯</button>
+    </div>
+
+    <div class="favorites-bar">
+      <span class="favorites-label">FAVORIS</span>
+      {#each favorites as favorite (favorite.url)}
+        <button class="favorite-item" onclick={() => openFavorite(favorite.url)} title={favorite.url}>
+          <span class="favorite-icon">✦</span><span>{favorite.title}</span>
+        </button>
+      {/each}
+      {#if favorites.length === 0}<span class="favorites-empty">Ajoutez une page avec ☆ ou Ctrl+D</span>{/if}
     </div>
   </header>
 
+  {#if menuOpen}
+    <div class="menu-panel">
+      <button onclick={duplicateTab}>Dupliquer l’onglet <kbd>Ctrl+L</kbd></button>
+      <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
+      <button onclick={copyAddress}>Copier l’adresse</button>
+      <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
+      <div class="menu-divider"></div>
+      <button onclick={() => { createTab(); menuOpen = false; }}>Nouvel onglet <kbd>Ctrl+T</kbd></button>
+    </div>
+  {/if}
+
   <div class="webview-hint">
     <span class="status-pulse"></span>
-    <span>{activeTab ? activeTab.title : "Prêt"}</span>
+    <span>{errorMessage || (activeTab ? activeTab.title : "Prêt")}</span>
     <span class="hint-right">WebView2 · moteur Windows</span>
   </div>
 </div>
