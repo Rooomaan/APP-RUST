@@ -161,7 +161,10 @@
     persistSession();
     await invoke("tab_close", { label: tab.id }).catch(() => {});
     if (tabs.length === 0) await createTab();
-    else if (wasActive) await activateTab(tabs[Math.max(0, index - 1)].id);
+    else if (wasActive) {
+      await activateTab(tabs[Math.max(0, index - 1)].id);
+      persistSession();
+    }
   }
 
   async function navigate() {
