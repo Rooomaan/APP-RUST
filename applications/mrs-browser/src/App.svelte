@@ -170,14 +170,14 @@
 
   function onKeydown(event: KeyboardEvent) {
     const key = event.key.toLowerCase();
-    if (event.ctrlKey && key === "l") {
+    if (event.ctrlKey && event.shiftKey && key === "t") {
+      event.preventDefault(); reopenClosedTab();
+    } else if (event.ctrlKey && key === "l") {
       event.preventDefault(); focusAddress();
     } else if (event.ctrlKey && key === "t") {
       event.preventDefault(); createTab();
     } else if (event.ctrlKey && key === "w") {
       event.preventDefault(); if (activeId) closeTab(activeId);
-    } else if (event.ctrlKey && event.shiftKey && key === "t") {
-      event.preventDefault(); reopenClosedTab();
     } else if (event.ctrlKey && key === "r") {
       event.preventDefault(); reload();
     } else if (event.ctrlKey && key === "d") {
