@@ -61,6 +61,13 @@
     persistHistory();
   }
 
+  async function toggleFavoritesManager() {
+    showFavoritesManager = !showFavoritesManager;
+    showHistory = false;
+    if (activeTab) await activeTab.view.show().catch(() => {});
+    menuOpen = false;
+  }
+
   function clearHistory() {
     historyEntries = [];
     historyQuery = "";
@@ -273,7 +280,7 @@
     } else if (event.ctrlKey && key === "d") {
       event.preventDefault(); toggleFavorite();
     } else if (event.ctrlKey && event.shiftKey && key === "o") {
-      event.preventDefault(); showFavoritesManager = !showFavoritesManager; menuOpen = false;
+      event.preventDefault(); toggleFavoritesManager();
     } else if (event.ctrlKey && key === "h") {
       event.preventDefault(); toggleHistoryPanel();
     } else if (event.ctrlKey && key === "tab") {
@@ -296,8 +303,9 @@
       event.preventDefault(); goForward();
     } else if (event.key === "Escape") {
       menuOpen = false;
-      if (showHistory && activeTab) activeTab.view.show().catch(() => {});
+      if ((showHistory || showFavoritesManager) && activeTab) activeTab.view.show().catch(() => {});
       showHistory = false;
+      showFavoritesManager = false;
       showFavoritesManager = false;
       errorMessage = "";
     }
@@ -399,7 +407,7 @@
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
       <button onclick={toggleHistoryPanel}>Historique <kbd>Ctrl+H</kbd></button>
-      <button onclick={() => { showFavoritesManager = !showFavoritesManager; menuOpen = false; }}>Gérer les favoris <kbd>Ctrl+Maj+O</kbd></button>
+      <button onclick={toggleFavoritesManager}>Gérer les favoris <kbd>Ctrl+Maj+O</kbd></button>
       <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
       <div class="menu-divider"></div>
       <button onclick={() => { createTab(); menuOpen = false; }}>Nouvel onglet <kbd>Ctrl+T</kbd></button>
@@ -410,7 +418,7 @@
     <aside class="history-panel favorites-manager">
       <div class="history-heading">
         <div><strong>Favoris</strong><small>{favorites.length} éléments · réorganisables</small></div>
-        <div class="history-actions"><button class="history-close" onclick={() => showFavoritesManager = false} aria-label="Fermer">×</button></div>
+        <div class="history-actions"><button class="history-close" onclick={toggleFavoritesManager} aria-label="Fermer">×</button></div>
       </div>
       {#if favorites.length === 0}
         <p class="history-empty">Aucun favori enregistré.</p>
