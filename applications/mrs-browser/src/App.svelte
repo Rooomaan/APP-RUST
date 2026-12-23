@@ -113,8 +113,8 @@
 
     const tab: Tab = { id, title: hostName(initial), address: initial, view, loading: true };
     tabs = [...tabs, tab];
-    persistSession();
     await activateTab(id);
+    persistSession();
     view.once("tauri://created", async () => {
       tab.loading = false;
       await bounds(view);
