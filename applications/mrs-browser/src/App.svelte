@@ -26,7 +26,7 @@
     await view.setSize(new LogicalSize(width, Math.max(100, height - top)));
   }
 
-  async function createTab(initial = "https://duckduckgo.com/") {
+  async function createTab(initial = "https://www.google.com/") {
     const id = `tab-${nextId++}`;
     const size = await appWindow.innerSize();
     const scale = await appWindow.scaleFactor();
@@ -200,7 +200,7 @@
         <button class="tool-button" onclick={goBack} title="Précédent (Alt+←)">←</button>
         <button class="tool-button" onclick={goForward} title="Suivant (Alt+→)">→</button>
         <button class="tool-button" onclick={reload} title="Actualiser (Ctrl+R)">↻</button>
-        <button class="tool-button home" onclick={() => { address = "https://duckduckgo.com/"; navigate(); }} title="Accueil">⌂</button>
+        <button class="tool-button home" onclick={() => { address = "https://www.google.com/"; navigate(); }} title="Accueil">⌂</button>
       </div>
       <form class="address-form" onsubmit={(event) => { event.preventDefault(); navigate(); }}>
         <span class="secure">◈</span>
