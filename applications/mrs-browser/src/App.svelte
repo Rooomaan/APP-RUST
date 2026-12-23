@@ -71,6 +71,23 @@
     menuOpen = false;
   }
 
+  async function clearBrowserData() {
+    if (!window.confirm("Effacer les cookies, le stockage des sites et le cache des onglets ouverts ? Tu pourrais être déconnecté de certains sites.")) return;
+    errorMessage = "Nettoyage des données…";
+    try {
+      await Promise.all(tabs.map((tab) => tab.view.clearAllBrowsingData()));
+      historyEntries = [];
+      closedTabs = [];
+      persistHistory();
+      try { localStorage.removeItem("mrs-browser-closed-tabs"); } catch {}
+      await Promise.all(tabs.map((tab) => tab.view.eval("location.reload();").catch(() => {})));
+      errorMessage = "Données des sites effacées.";
+    } catch (error) {
+      errorMessage = `Nettoyage incomplet : ${String(error)}`;
+    }
+    menuOpen = false;
+  }
+
   function clearHistory() {
     historyEntries = [];
     historyQuery = "";
@@ -418,6 +435,7 @@
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
       <button onclick={toggleHistoryPanel}>Historique <kbd>Ctrl+H</kbd></button>
+      <button onclick={clearBrowserData}>Effacer les données des sites…</button>
       <button onclick={toggleFavoritesManager}>Gérer les favoris <kbd>Ctrl+Maj+O</kbd></button>
       <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
       <div class="menu-divider"></div>
