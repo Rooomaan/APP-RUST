@@ -18,12 +18,14 @@
   let closedTabs: string[] = $state([]);
   let historyEntries: HistoryEntry[] = $state([]);
   let showHistory = $state(false);
+  let historyQuery = $state("");
   let menuOpen = $state(false);
   let errorMessage = $state("");
   let resizeObserver: ResizeObserver | undefined;
 
   const activeTab = $derived(tabs.find((tab) => tab.id === activeId));
   const isFavorite = $derived(!!activeTab && favorites.some((item) => item.url === activeTab.address));
+  const filteredHistory = $derived(historyEntries.filter((entry) => `${entry.title} ${entry.url}`.toLowerCase().includes(historyQuery.trim().toLowerCase())));
 
   async function bounds(view: Webview) {
     const scale = await appWindow.scaleFactor();
@@ -44,7 +46,12 @@
   }
 
   function persistSession() {
-    try { localStorage.setItem("mrs-browser-session", JSON.stringify(tabs.map((tab) => tab.address).filter(Boolean))); } catch {}
+    try {
+      localStorage.setItem("mrs-browser-session", JSON.stringify({
+        urls: tabs.map((tab) => tab.address).filter(Boolean),
+        activeIndex: Math.max(0, tabs.findIndex((tab) => tab.id === activeId))
+      }));
+    } catch {}
   }
 
   function recordVisit(url: string, title = hostName(url)) {
@@ -55,6 +62,12 @@
 
   function clearHistory() {
     historyEntries = [];
+    historyQuery = "";
+    persistHistory();
+  }
+
+  function removeHistoryEntry(url: string) {
+    historyEntries = historyEntries.filter((entry) => entry.url !== url);
     persistHistory();
   }
 
@@ -275,9 +288,18 @@
     } catch { closedTabs = []; }
     try {
       const savedSession = JSON.parse(localStorage.getItem("mrs-browser-session") || "[]");
-      if (Array.isArray(savedSession) && savedSession.some((url) => typeof url === "string")) {
-        const urls = savedSession.filter((url) => typeof url === "string").slice(0, 12);
-        void (async () => { for (const url of urls) await createTab(url); })();
+      const urls = Array.isArray(savedSession)
+        ? savedSession.filter((url) => typeof url === "string").slice(0, 12)
+        : Array.isArray(savedSession?.urls)
+          ? savedSession.urls.filter((url: unknown) => typeof url === "string").slice(0, 12)
+          : [];
+      const activeIndex = Array.isArray(savedSession) ? urls.length - 1 : Number(savedSession?.activeIndex ?? urls.length - 1);
+      if (urls.length) {
+        void (async () => {
+          for (const url of urls) await createTab(url);
+          const selected = tabs[Math.min(Math.max(0, activeIndex), tabs.length - 1)];
+          if (selected) await activateTab(selected.id);
+        })();
       } else {
         createTab();
       }
@@ -362,16 +384,22 @@
           <button class="history-close" onclick={toggleHistoryPanel} aria-label="Fermer">×</button>
         </div>
       </div>
+      <input class="history-search" bind:value={historyQuery} placeholder="Rechercher dans l’historique…" aria-label="Rechercher dans l’historique" />
       {#if historyEntries.length === 0}
         <p class="history-empty">Aucune page visitée pour le moment.</p>
+      {:else if filteredHistory.length === 0}
+        <p class="history-empty">Aucun résultat pour cette recherche.</p>
       {:else}
         <div class="history-list">
-          {#each historyEntries as entry (entry.url)}
-            <button class="history-entry" onclick={() => openHistoryEntry(entry.url)} title={entry.url}>
-              <span class="history-entry-title">{entry.title}</span>
-              <span class="history-entry-url">{entry.url}</span>
-              <time>{formatVisitTime(entry.visitedAt)}</time>
-            </button>
+          {#each filteredHistory as entry (entry.url)}
+            <div class="history-entry-row">
+              <button class="history-entry" onclick={() => openHistoryEntry(entry.url)} title={entry.url}>
+                <span class="history-entry-title">{entry.title}</span>
+                <span class="history-entry-url">{entry.url}</span>
+                <time>{formatVisitTime(entry.visitedAt)}</time>
+              </button>
+              <button class="history-remove" onclick={() => removeHistoryEntry(entry.url)} aria-label="Supprimer cette entrée" title="Supprimer">×</button>
+            </div>
           {/each}
         </div>
       {/if}
