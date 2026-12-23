@@ -58,10 +58,20 @@
     persistHistory();
   }
 
-  function openHistoryEntry(url: string) {
+  async function toggleHistoryPanel() {
+    showHistory = !showHistory;
+    if (activeTab) {
+      if (showHistory) await activeTab.view.hide().catch(() => {});
+      else await activeTab.view.show().catch(() => {});
+    }
+    menuOpen = false;
+  }
+
+  async function openHistoryEntry(url: string) {
     showHistory = false;
+    if (activeTab) await activeTab.view.show().catch(() => {});
     address = url;
-    navigate();
+    await navigate();
   }
 
   function formatVisitTime(timestamp: number) {
@@ -221,7 +231,7 @@
     } else if (event.ctrlKey && key === "d") {
       event.preventDefault(); toggleFavorite();
     } else if (event.ctrlKey && key === "h") {
-      event.preventDefault(); showHistory = !showHistory; menuOpen = false;
+      event.preventDefault(); toggleHistoryPanel();
     } else if (event.ctrlKey && key === "tab") {
       event.preventDefault();
       if (tabs.length > 1) {
@@ -242,6 +252,7 @@
       event.preventDefault(); goForward();
     } else if (event.key === "Escape") {
       menuOpen = false;
+      if (showHistory && activeTab) activeTab.view.show().catch(() => {});
       showHistory = false;
       errorMessage = "";
     }
@@ -329,7 +340,7 @@
       <button onclick={duplicateTab}>Dupliquer l’onglet <kbd>Ctrl+L</kbd></button>
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
-      <button onclick={() => { showHistory = !showHistory; menuOpen = false; }}>Historique <kbd>Ctrl+H</kbd></button>
+      <button onclick={toggleHistoryPanel}>Historique <kbd>Ctrl+H</kbd></button>
       <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
       <div class="menu-divider"></div>
       <button onclick={() => { createTab(); menuOpen = false; }}>Nouvel onglet <kbd>Ctrl+T</kbd></button>
@@ -342,7 +353,7 @@
         <div><strong>Historique</strong><small>{historyEntries.length} visites récentes</small></div>
         <div class="history-actions">
           <button onclick={clearHistory} disabled={historyEntries.length === 0}>Effacer</button>
-          <button class="history-close" onclick={() => showHistory = false} aria-label="Fermer">×</button>
+          <button class="history-close" onclick={toggleHistoryPanel} aria-label="Fermer">×</button>
         </div>
       </div>
       {#if historyEntries.length === 0}
