@@ -120,6 +120,14 @@
     return new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" }).format(timestamp);
   }
 
+  function isSafeHttpUrl(value: unknown): value is string {
+    if (typeof value !== "string") return false;
+    try {
+      const parsed = new URL(value);
+      return (parsed.protocol === "https:" || parsed.protocol === "http:") && !!parsed.hostname;
+    } catch { return false; }
+  }
+
   function hostName(value: string) {
     try { return new URL(value).hostname.replace(/^www\./, "") || "Nouvel onglet"; }
     catch { return "Nouvel onglet"; }
@@ -306,6 +314,8 @@
       event.preventDefault(); reload();
     } else if (event.ctrlKey && key === "d") {
       event.preventDefault(); toggleFavorite();
+    } else if (event.ctrlKey && event.shiftKey && key === "delete") {
+      event.preventDefault(); clearBrowserData();
     } else if (event.ctrlKey && event.shiftKey && key === "o") {
       event.preventDefault(); toggleFavoritesManager();
     } else if (event.ctrlKey && key === "h") {
@@ -333,7 +343,6 @@
       if ((showHistory || showFavoritesManager) && activeTab) activeTab.view.show().catch(() => {});
       showHistory = false;
       showFavoritesManager = false;
-      showFavoritesManager = false;
       errorMessage = "";
     }
   }
@@ -341,22 +350,22 @@
   onMount(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("mrs-browser-favorites") || "[]");
-      if (Array.isArray(saved)) favorites = saved.filter((item) => item && typeof item.url === "string" && typeof item.title === "string");
+      if (Array.isArray(saved)) favorites = saved.filter((item) => item && isSafeHttpUrl(item.url) && typeof item.title === "string").slice(0, 200);
     } catch { favorites = []; }
     try {
       const savedHistory = JSON.parse(localStorage.getItem("mrs-browser-history") || "[]");
-      if (Array.isArray(savedHistory)) historyEntries = savedHistory.filter((item) => item && typeof item.url === "string" && typeof item.visitedAt === "number").slice(0, 500);
+      if (Array.isArray(savedHistory)) historyEntries = savedHistory.filter((item) => item && isSafeHttpUrl(item.url) && typeof item.visitedAt === "number" && Number.isFinite(item.visitedAt)).slice(0, 500);
     } catch { historyEntries = []; }
     try {
       const savedClosed = JSON.parse(localStorage.getItem("mrs-browser-closed-tabs") || "[]");
-      if (Array.isArray(savedClosed)) closedTabs = savedClosed.filter((url) => typeof url === "string").slice(0, 20);
+      if (Array.isArray(savedClosed)) closedTabs = savedClosed.filter((url) => isSafeHttpUrl(url)).slice(0, 20);
     } catch { closedTabs = []; }
     try {
       const savedSession = JSON.parse(localStorage.getItem("mrs-browser-session") || "[]");
       const urls = Array.isArray(savedSession)
-        ? savedSession.filter((url) => typeof url === "string").slice(0, 12)
+        ? savedSession.filter((url: unknown) => isSafeHttpUrl(url)).slice(0, 12)
         : Array.isArray(savedSession?.urls)
-          ? savedSession.urls.filter((url: unknown) => typeof url === "string").slice(0, 12)
+          ? savedSession.urls.filter((url: unknown) => isSafeHttpUrl(url)).slice(0, 12)
           : [];
       const requestedIndex = Array.isArray(savedSession) ? urls.length - 1 : Number(savedSession?.activeIndex ?? urls.length - 1);
       const activeIndex = Number.isFinite(requestedIndex) ? requestedIndex : urls.length - 1;
