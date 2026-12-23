@@ -48,7 +48,7 @@
   }
 
   function recordVisit(url: string, title = hostName(url)) {
-    if (!/^https?:\/\//i.test(url) || url.startsWith("https://www.google.com/")) return;
+    if (!/^https?:\/\//i.test(url)) return;
     historyEntries = [{ title: title || hostName(url), url, visitedAt: Date.now() }, ...historyEntries.filter((entry) => entry.url !== url)].slice(0, 500);
     persistHistory();
   }
@@ -133,6 +133,7 @@
     const tab = tabs[index];
     if (tab.address && !tab.address.startsWith("https://www.google.com/")) {
       closedTabs = [tab.address, ...closedTabs.filter((url) => url !== tab.address)].slice(0, 20);
+      try { localStorage.setItem("mrs-browser-closed-tabs", JSON.stringify(closedTabs)); } catch {}
     }
     tabs = tabs.filter((item) => item.id !== id);
     persistSession();
@@ -202,6 +203,7 @@
     const [url, ...remaining] = closedTabs;
     if (!url) return;
     closedTabs = remaining;
+    try { localStorage.setItem("mrs-browser-closed-tabs", JSON.stringify(closedTabs)); } catch {}
     await createTab(url);
   }
 
@@ -267,6 +269,10 @@
       const savedHistory = JSON.parse(localStorage.getItem("mrs-browser-history") || "[]");
       if (Array.isArray(savedHistory)) historyEntries = savedHistory.filter((item) => item && typeof item.url === "string" && typeof item.visitedAt === "number").slice(0, 500);
     } catch { historyEntries = []; }
+    try {
+      const savedClosed = JSON.parse(localStorage.getItem("mrs-browser-closed-tabs") || "[]");
+      if (Array.isArray(savedClosed)) closedTabs = savedClosed.filter((url) => typeof url === "string").slice(0, 20);
+    } catch { closedTabs = []; }
     try {
       const savedSession = JSON.parse(localStorage.getItem("mrs-browser-session") || "[]");
       if (Array.isArray(savedSession) && savedSession.some((url) => typeof url === "string")) {
@@ -337,7 +343,7 @@
 
   {#if menuOpen}
     <div class="menu-panel">
-      <button onclick={duplicateTab}>Dupliquer l’onglet <kbd>Ctrl+L</kbd></button>
+      <button onclick={duplicateTab}>Dupliquer l’onglet</button>
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
       <button onclick={toggleHistoryPanel}>Historique <kbd>Ctrl+H</kbd></button>
