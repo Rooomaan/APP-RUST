@@ -75,7 +75,7 @@
     if (!window.confirm("Effacer les cookies, le stockage des sites et le cache des onglets ouverts ? Tu pourrais être déconnecté de certains sites.")) return;
     errorMessage = "Nettoyage des données…";
     try {
-      await Promise.all(tabs.map((tab) => tab.view.clearAllBrowsingData()));
+      for (const tab of tabs) await tab.view.clearAllBrowsingData();
       historyEntries = [];
       closedTabs = [];
       persistHistory();
@@ -364,7 +364,10 @@
         void (async () => {
           for (const url of urls) await createTab(url);
           const selected = tabs[Math.min(Math.max(0, activeIndex), tabs.length - 1)];
-          if (selected) await activateTab(selected.id);
+          if (selected) {
+            await activateTab(selected.id);
+            persistSession();
+          }
         })();
       } else {
         createTab();
