@@ -15,3 +15,13 @@
 .history-entry-url{max-width:100%;color:#8390a2;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history-entry time{color:#657184;font-size:9px}
 .history-empty{margin:auto;color:#778294;font-size:12px}
+
+.history-search{flex:none;margin:12px 12px 4px;padding:10px 11px;border:1px solid #353d49;border-radius:8px;outline:none;background:#11151b;color:#e5e9f0;font:11px Segoe UI,sans-serif}
+.history-search:focus{border-color:#718db5}
+.history-search::placeholder{color:#697587}
+.history-entry-row{display:flex;align-items:center;gap:4px;border-radius:8px}
+.history-entry-row:hover{background:#242b36}
+.history-entry-row .history-entry{min-width:0;flex:1}
+.history-remove{flex:none;width:27px;height:27px;margin-right:7px;border:0;border-radius:6px;background:transparent;color:#788496;font:18px Segoe UI,sans-serif;cursor:pointer;opacity:0}
+.history-entry-row:hover .history-remove,.history-remove:focus-visible{opacity:1}
+.history-remove:hover{background:#473039;color:#ffb5bd}
