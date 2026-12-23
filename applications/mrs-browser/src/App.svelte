@@ -64,7 +64,10 @@
   async function toggleFavoritesManager() {
     showFavoritesManager = !showFavoritesManager;
     showHistory = false;
-    if (activeTab) await activeTab.view.show().catch(() => {});
+    if (activeTab) {
+      if (showFavoritesManager) await activeTab.view.hide().catch(() => {});
+      else await activeTab.view.show().catch(() => {});
+    }
     menuOpen = false;
   }
 
@@ -335,7 +338,8 @@
         : Array.isArray(savedSession?.urls)
           ? savedSession.urls.filter((url: unknown) => typeof url === "string").slice(0, 12)
           : [];
-      const activeIndex = Array.isArray(savedSession) ? urls.length - 1 : Number(savedSession?.activeIndex ?? urls.length - 1);
+      const requestedIndex = Array.isArray(savedSession) ? urls.length - 1 : Number(savedSession?.activeIndex ?? urls.length - 1);
+      const activeIndex = Number.isFinite(requestedIndex) ? requestedIndex : urls.length - 1;
       if (urls.length) {
         void (async () => {
           for (const url of urls) await createTab(url);
