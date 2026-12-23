@@ -17,6 +17,7 @@ MRS Browser is a lightweight Windows browser shell built with Rust, Tauri 2, Sve
 - Address bar, back, forward, reload and home controls.
 - Persistent favorites with a dedicated favorites bar and a manager for renaming, reordering and removing entries.
 - Searchable local browsing history (up to 500 recent unique URLs), with one-click reopening, per-entry removal and clear-history control.
+- Explicit site-data cleanup for open tabs, clearing site cookies/storage/cache and the local history/closed-tab lists after confirmation.
 - Session restore for up to 12 tabs after restarting the application, including the previously selected tab.
 - Recently closed tabs are persisted and can be reopened after restarting the application.
 - Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1..9, Alt+Left and Alt+Right.
@@ -24,7 +25,7 @@ MRS Browser is a lightweight Windows browser shell built with Rust, Tauri 2, Sve
 
 ## Known limitations
 
-This is still an early browser shell, not yet a full replacement for Chrome or Firefox. Download management, private windows, password storage, extension support, per-site permissions, advanced tracking protection and full bookmark management still need dedicated implementation and testing. History and session data are currently stored locally in the browser UI's WebView storage; they are not encrypted.
+This is still an early browser shell, not yet a full replacement for Chrome or Firefox. Download management, private windows with isolated profiles, password storage, extension support, per-site permissions, advanced tracking protection and cloud bookmark sync still need dedicated implementation and testing. History and session data are currently stored locally in the browser UI's WebView storage; they are not encrypted.
 
 
 ## Build
