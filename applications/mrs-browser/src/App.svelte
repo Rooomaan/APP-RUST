@@ -7,6 +7,7 @@
 
   type Tab = { id: string; title: string; address: string; view: Webview; loading: boolean };
   type Favorite = { title: string; url: string };
+  type HistoryEntry = { title: string; url: string; visitedAt: number };
   const appWindow = getCurrentWindow();
   let tabs: Tab[] = $state([]);
   let activeId = $state("");
@@ -15,6 +16,8 @@
   let nextId = 1;
   let favorites: Favorite[] = $state([]);
   let closedTabs: string[] = $state([]);
+  let historyEntries: HistoryEntry[] = $state([]);
+  let showHistory = $state(false);
   let menuOpen = $state(false);
   let errorMessage = $state("");
   let resizeObserver: ResizeObserver | undefined;
@@ -34,6 +37,35 @@
 
   function persistFavorites() {
     try { localStorage.setItem("mrs-browser-favorites", JSON.stringify(favorites)); } catch {}
+  }
+
+  function persistHistory() {
+    try { localStorage.setItem("mrs-browser-history", JSON.stringify(historyEntries.slice(0, 500))); } catch {}
+  }
+
+  function persistSession() {
+    try { localStorage.setItem("mrs-browser-session", JSON.stringify(tabs.map((tab) => tab.address).filter(Boolean))); } catch {}
+  }
+
+  function recordVisit(url: string, title = hostName(url)) {
+    if (!/^https?:\/\//i.test(url) || url.startsWith("https://www.google.com/")) return;
+    historyEntries = [{ title: title || hostName(url), url, visitedAt: Date.now() }, ...historyEntries.filter((entry) => entry.url !== url)].slice(0, 500);
+    persistHistory();
+  }
+
+  function clearHistory() {
+    historyEntries = [];
+    persistHistory();
+  }
+
+  function openHistoryEntry(url: string) {
+    showHistory = false;
+    address = url;
+    navigate();
+  }
+
+  function formatVisitTime(timestamp: number) {
+    return new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" }).format(timestamp);
   }
 
   function hostName(value: string) {
@@ -58,6 +90,7 @@
 
     const tab: Tab = { id, title: hostName(initial), address: initial, view, loading: true };
     tabs = [...tabs, tab];
+    persistSession();
     await activateTab(id);
     view.once("tauri://created", async () => {
       tab.loading = false;
@@ -92,6 +125,7 @@
       closedTabs = [tab.address, ...closedTabs.filter((url) => url !== tab.address)].slice(0, 20);
     }
     tabs = tabs.filter((item) => item.id !== id);
+    persistSession();
     await invoke("tab_close", { label: tab.id }).catch(() => {});
     if (tabs.length === 0) await createTab();
     else if (wasActive) await activateTab(tabs[Math.max(0, index - 1)].id);
@@ -104,6 +138,8 @@
       const target = await invoke<string>("navigate_tab", { label: activeTab.id, address });
       activeTab.address = target;
       activeTab.title = hostName(target);
+      recordVisit(target, activeTab.title);
+      persistSession();
       await activeTab.view.setFocus().catch(() => {});
     } catch (error) {
       errorMessage = String(error);
@@ -123,10 +159,12 @@
   async function syncAddress() {
     if (!activeTab) return;
     const current = await invoke<string>("tab_current_url", { label: activeTab.id }).catch(() => "");
-    if (current) {
+    if (current && current !== activeTab.address) {
       activeTab.address = current;
       address = current;
       activeTab.title = hostName(current);
+      recordVisit(current, activeTab.title);
+      persistSession();
     }
   }
 
@@ -182,6 +220,8 @@
       event.preventDefault(); reload();
     } else if (event.ctrlKey && key === "d") {
       event.preventDefault(); toggleFavorite();
+    } else if (event.ctrlKey && key === "h") {
+      event.preventDefault(); showHistory = !showHistory; menuOpen = false;
     } else if (event.ctrlKey && key === "tab") {
       event.preventDefault();
       if (tabs.length > 1) {
@@ -202,6 +242,7 @@
       event.preventDefault(); goForward();
     } else if (event.key === "Escape") {
       menuOpen = false;
+      showHistory = false;
       errorMessage = "";
     }
   }
@@ -211,7 +252,19 @@
       const saved = JSON.parse(localStorage.getItem("mrs-browser-favorites") || "[]");
       if (Array.isArray(saved)) favorites = saved.filter((item) => item && typeof item.url === "string" && typeof item.title === "string");
     } catch { favorites = []; }
-    createTab();
+    try {
+      const savedHistory = JSON.parse(localStorage.getItem("mrs-browser-history") || "[]");
+      if (Array.isArray(savedHistory)) historyEntries = savedHistory.filter((item) => item && typeof item.url === "string" && typeof item.visitedAt === "number").slice(0, 500);
+    } catch { historyEntries = []; }
+    try {
+      const savedSession = JSON.parse(localStorage.getItem("mrs-browser-session") || "[]");
+      if (Array.isArray(savedSession) && savedSession.some((url) => typeof url === "string")) {
+        const urls = savedSession.filter((url) => typeof url === "string").slice(0, 12);
+        void (async () => { for (const url of urls) await createTab(url); })();
+      } else {
+        createTab();
+      }
+    } catch { createTab(); }
     const resize = () => {
       for (const tab of tabs) bounds(tab.view).catch(() => {});
     };
@@ -276,10 +329,36 @@
       <button onclick={duplicateTab}>Dupliquer l’onglet <kbd>Ctrl+L</kbd></button>
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
+      <button onclick={() => { showHistory = !showHistory; menuOpen = false; }}>Historique <kbd>Ctrl+H</kbd></button>
       <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
       <div class="menu-divider"></div>
       <button onclick={() => { createTab(); menuOpen = false; }}>Nouvel onglet <kbd>Ctrl+T</kbd></button>
     </div>
+  {/if}
+
+  {#if showHistory}
+    <aside class="history-panel">
+      <div class="history-heading">
+        <div><strong>Historique</strong><small>{historyEntries.length} visites récentes</small></div>
+        <div class="history-actions">
+          <button onclick={clearHistory} disabled={historyEntries.length === 0}>Effacer</button>
+          <button class="history-close" onclick={() => showHistory = false} aria-label="Fermer">×</button>
+        </div>
+      </div>
+      {#if historyEntries.length === 0}
+        <p class="history-empty">Aucune page visitée pour le moment.</p>
+      {:else}
+        <div class="history-list">
+          {#each historyEntries as entry (entry.url)}
+            <button class="history-entry" onclick={() => openHistoryEntry(entry.url)} title={entry.url}>
+              <span class="history-entry-title">{entry.title}</span>
+              <span class="history-entry-url">{entry.url}</span>
+              <time>{formatVisitTime(entry.visitedAt)}</time>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </aside>
   {/if}
 
   <div class="webview-hint">
