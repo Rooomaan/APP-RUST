@@ -80,6 +80,7 @@
   }
 
   async function toggleHistoryPanel() {
+    showFavoritesManager = false;
     showHistory = !showHistory;
     if (activeTab) {
       if (showHistory) await activeTab.view.hide().catch(() => {});
