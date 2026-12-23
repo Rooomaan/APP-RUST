@@ -14,7 +14,7 @@ fn normalize_address(input: &str) -> Result<url::Url, String> {
     }
 
     let candidate = if value.contains(' ') || (!value.contains("://") && !value.contains('.') && !value.starts_with("localhost")) {
-        format!("https://duckduckgo.com/?q={}", url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>())
+        format!("https://www.google.com/search?q={}", url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>())
     } else if value.starts_with("http://") || value.starts_with("https://") {
         value.to_string()
     } else {
@@ -31,8 +31,9 @@ fn normalize_address(input: &str) -> Result<url::Url, String> {
 #[tauri::command]
 fn navigate_tab(app: AppHandle, label: String, address: String) -> Result<String, String> {
     let target = normalize_address(&address)?;
-    let view = checked_webview(&app, &label)?;
-    view.navigate(target.clone()).map_err(|e| e.to_string())?;
+    checked_webview(&app, &label)?
+        .navigate(target.clone())
+        .map_err(|e| e.to_string())?;
     Ok(target.to_string())
 }
 
@@ -66,13 +67,6 @@ fn tab_current_url(app: AppHandle, label: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn tab_focus(app: AppHandle, label: String) -> Result<(), String> {
-    checked_webview(&app, &label)?
-        .set_focus()
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn tab_close(app: AppHandle, label: String) -> Result<(), String> {
     checked_webview(&app, &label)?
         .close()
@@ -87,7 +81,6 @@ pub fn run() {
             tab_forward,
             tab_reload,
             tab_current_url,
-            tab_focus,
             tab_close
         ])
         .run(tauri::generate_context!())
