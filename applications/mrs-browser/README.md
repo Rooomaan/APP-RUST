@@ -10,16 +10,22 @@ MRS Browser is a lightweight Windows browser shell built with Rust, Tauri 2, Sve
 - Create webviews only for tabs that the user opens.
 - Keep the native layer small and avoid unnecessary background services.
 
-## Current prototype
+## Current features
 
-- Multiple tabs using Tauri's child-WebView API.
-- Google is the only search engine and the default home page.
-- Address bar accepts URLs or search terms.
-- Back, forward and reload controls.
-- Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+Tab, Alt+Left and Alt+Right.
-- Persistent WebView2 profile handled by the system runtime.
+- Multi-tab browsing through Tauri child WebViews backed by the installed Windows WebView2 runtime.
+- Google search and Google home page; direct HTTP and HTTPS navigation.
+- Address bar, back, forward, reload and home controls.
+- Persistent favorites with a dedicated favorites bar.
+- Local browsing history (up to 500 recent unique URLs), with one-click reopening and clear-history control.
+- Session restore for up to 12 tabs after restarting the application.
+- Recently closed tabs can be reopened during the current session.
+- Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+D, Ctrl+H, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1..9, Alt+Left and Alt+Right.
+- No Electron, bundled Chromium, telemetry, news feed, background sync or animated web content in the browser chrome.
 
-This is an early prototype. Download management, bookmarks, history UI, password management, ad blocking and advanced privacy controls are not implemented yet.
+## Known limitations
+
+This is still an early browser shell, not yet a full replacement for Chrome or Firefox. Download management, private windows, password storage, extension support, per-site permissions, advanced tracking protection and full bookmark management still need dedicated implementation and testing. History and session data are currently stored locally in the browser UI's WebView storage; they are not encrypted.
+
 
 ## Build
 
