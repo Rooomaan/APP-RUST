@@ -249,6 +249,9 @@
   }
 
   async function openFavorite(url: string) {
+    showFavoritesManager = false;
+    showHistory = false;
+    if (activeTab) await activeTab.view.show().catch(() => {});
     address = url;
     await navigate();
   }
