@@ -19,6 +19,7 @@
   let historyEntries: HistoryEntry[] = $state([]);
   let showHistory = $state(false);
   let historyQuery = $state("");
+  let showFavoritesManager = $state(false);
   let menuOpen = $state(false);
   let errorMessage = $state("");
   let resizeObserver: ResizeObserver | undefined;
@@ -197,6 +198,32 @@
     addressInput?.select();
   }
 
+  function removeFavorite(url: string) {
+    favorites = favorites.filter((item) => item.url !== url);
+    persistFavorites();
+  }
+
+  function renameFavorite(url: string) {
+    const item = favorites.find((favorite) => favorite.url === url);
+    if (!item) return;
+    const next = window.prompt("Nom du favori", item.title);
+    if (next === null) return;
+    const title = next.trim();
+    if (!title) return;
+    favorites = favorites.map((favorite) => favorite.url === url ? { ...favorite, title } : favorite);
+    persistFavorites();
+  }
+
+  function moveFavorite(url: string, direction: -1 | 1) {
+    const index = favorites.findIndex((item) => item.url === url);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= favorites.length) return;
+    const next = [...favorites];
+    [next[index], next[target]] = [next[target], next[index]];
+    favorites = next;
+    persistFavorites();
+  }
+
   function toggleFavorite() {
     if (!activeTab) return;
     if (favorites.some((item) => item.url === activeTab.address)) {
@@ -245,6 +272,8 @@
       event.preventDefault(); reload();
     } else if (event.ctrlKey && key === "d") {
       event.preventDefault(); toggleFavorite();
+    } else if (event.ctrlKey && event.shiftKey && key === "o") {
+      event.preventDefault(); showFavoritesManager = !showFavoritesManager; menuOpen = false;
     } else if (event.ctrlKey && key === "h") {
       event.preventDefault(); toggleHistoryPanel();
     } else if (event.ctrlKey && key === "tab") {
@@ -269,6 +298,7 @@
       menuOpen = false;
       if (showHistory && activeTab) activeTab.view.show().catch(() => {});
       showHistory = false;
+      showFavoritesManager = false;
       errorMessage = "";
     }
   }
@@ -369,10 +399,40 @@
       <button onclick={reopenClosedTab} disabled={closedTabs.length === 0}>Rouvrir l’onglet fermé <kbd>Ctrl+Maj+T</kbd></button>
       <button onclick={copyAddress}>Copier l’adresse</button>
       <button onclick={toggleHistoryPanel}>Historique <kbd>Ctrl+H</kbd></button>
+      <button onclick={() => { showFavoritesManager = !showFavoritesManager; menuOpen = false; }}>Gérer les favoris <kbd>Ctrl+Maj+O</kbd></button>
       <button onclick={() => { toggleFavorite(); menuOpen = false; }}>{isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} <kbd>Ctrl+D</kbd></button>
       <div class="menu-divider"></div>
       <button onclick={() => { createTab(); menuOpen = false; }}>Nouvel onglet <kbd>Ctrl+T</kbd></button>
     </div>
+  {/if}
+
+  {#if showFavoritesManager}
+    <aside class="history-panel favorites-manager">
+      <div class="history-heading">
+        <div><strong>Favoris</strong><small>{favorites.length} éléments · réorganisables</small></div>
+        <div class="history-actions"><button class="history-close" onclick={() => showFavoritesManager = false} aria-label="Fermer">×</button></div>
+      </div>
+      {#if favorites.length === 0}
+        <p class="history-empty">Aucun favori enregistré.</p>
+      {:else}
+        <div class="history-list">
+          {#each favorites as favorite, index (favorite.url)}
+            <div class="history-entry-row">
+              <button class="history-entry" onclick={() => { showFavoritesManager = false; openFavorite(favorite.url); }} title={favorite.url}>
+                <span class="history-entry-title">{favorite.title}</span>
+                <span class="history-entry-url">{favorite.url}</span>
+              </button>
+              <div class="favorite-manage-actions">
+                <button onclick={() => moveFavorite(favorite.url, -1)} disabled={index === 0} title="Monter">↑</button>
+                <button onclick={() => moveFavorite(favorite.url, 1)} disabled={index === favorites.length - 1} title="Descendre">↓</button>
+                <button onclick={() => renameFavorite(favorite.url)} title="Renommer">✎</button>
+                <button class="favorite-delete" onclick={() => removeFavorite(favorite.url)} title="Supprimer">×</button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </aside>
   {/if}
 
   {#if showHistory}
