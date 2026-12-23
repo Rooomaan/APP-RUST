@@ -18,9 +18,9 @@ MRS Browser is a lightweight Windows browser shell built with Rust, Tauri 2, Sve
 - Persistent favorites with a dedicated favorites bar and a manager for renaming, reordering and removing entries.
 - Searchable local browsing history (up to 500 recent unique URLs), with one-click reopening, per-entry removal and clear-history control.
 - Explicit site-data cleanup for open tabs, clearing site cookies/storage/cache and the local history/closed-tab lists after confirmation.
-- Session restore for up to 12 tabs after restarting the application, including the previously selected tab.
+- Session restore for up to 12 tabs after restarting the application, including the previously selected tab. Restored session, favorites, history and recently closed entries are checked to accept only valid HTTP(S) URLs.
 - Recently closed tabs are persisted and can be reopened after restarting the application.
-- Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1..9, Alt+Left and Alt+Right.
+- Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+Shift+T, Ctrl+Shift+Delete (clear site data), Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1..9, Alt+Left and Alt+Right.
 - No Electron, bundled Chromium, telemetry, news feed, background sync or animated web content in the browser chrome.
 
 ## Known limitations
